@@ -7,17 +7,11 @@ import {
   cleanSurname,
   isKnownSurname,
   surnameReads,
-  shapeTags,
-  popularity,
-  glossOf,
-  lineGlossOf,
   namePinyin,
-  popScore,
   resolveSaved,
   titleKey,
 } from './engine/name';
 import { APP_VERSION, META } from './engine/data';
-import { traditionalRewrites, toSimplified } from './engine/simplified';
 import { BOOK_LABEL, BOOK_ORDER, type Book, type Opts, type Result, type ShareName } from './engine/types';
 import Controls, { useNarrowPane } from './ui/Controls';
 import NameCard from './ui/NameCard';
@@ -25,13 +19,13 @@ import TopNav from './ui/TopNav';
 import { type Tab } from './ui/TopNav';
 import ThemeControl from './ui/ThemeControl';
 import Compose from './ui/Compose';
+import FavPage, { type Pair, type FavSort, type FavFilterSource, type FavFilterGender } from './ui/FavPage';
 import * as store from './store/local';
 import { buildState, serialize, parseState, toQuery, fromQuery, type SavedState } from './store/transfer';
-import { copyText, downloadText, downloadBlob, renderShareCard, renderListCard, resultSummary } from './lib/share';
-import { candidatesCsv, candidatesJson, favoritesCsv, FAV_GENDER_LABEL } from './lib/candidates';
+import { copyText, downloadText, downloadBlob, renderShareCard, resultSummary } from './lib/share';
+import { candidatesCsv, candidatesJson } from './lib/candidates';
 import { usePwa } from './lib/pwa';
 
-type Pair = { rec: store.FavRecord; r: Result; stale: boolean };
 // 收藏里的 id 查不到时按卡片记下的名字＋出处回退找；两条路都走不通就是「找不回来」的旧条目
 // from 记的是「这条是从哪一页存进收藏的」，收藏页按它分「生成页／自选页／未记录」三档。
 // 不确定的场合（从收藏页或拉黑页重新收藏）就不写这一项——落到「未记录」比编一个来源诚实。
@@ -42,34 +36,22 @@ const favSnap = (r: Result, from?: 'gen' | 'compose') => ({
   line: r.line,
   from,
 });
-const FAV_SOURCE_LABEL: Record<FavFilterSource, string> = {
-  '': '全部',
-  gen: '生成页',
-  compose: '自选页',
-  none: '未记录',
-};
-const FAV_GENDER_FILTERS: { v: FavFilterGender; label: string }[] = [
-  { v: '', label: '性别不限' },
-  { v: 'm', label: '偏男' },
-  { v: 'n', label: '中性' },
-  { v: 'f', label: '偏女' },
-];
 const num = (n: number) => n.toLocaleString('en-US');
-type FavSort = 'recent' | 'score' | 'strokes' | 'popular';
 
 // 导入的体积上限：8 MiB。实测本应用最大的一份导出（全量候选 JSON，1,525 条）是 618,163 B（0.59 MiB），
 // 收藏/拉黑/设置那份更小；上限只用来在 JSON.parse 之前把几十兆的文件挡住，不去解析它。
 const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
-type FavFilterSource = '' | 'gen' | 'compose' | 'none';
-type FavFilterGender = '' | 'f' | 'm' | 'n';
-
-const FAV_SORTS: { v: FavSort; label: string }[] = [
-  { v: 'recent', label: '最近收藏' },
-  { v: 'score', label: '分数高→低' },
-  { v: 'strokes', label: '笔画少→多' },
-  { v: 'popular', label: '用字常见度' },
-];
+// 300ms 防抖：搜索框的值（opts.search）本身逐键生效，但 plan() 是全池重打分的整条计划，
+// 打字期间结果区让输入先停 300ms 再重算；「换一批」与导出走的是已经停下来的值。
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
 
 // 导航链接写成 #/compose，也兼容手写的 #compose；未知/空一律回生成页
 function tabFromHash(hash: string): Tab {
@@ -94,6 +76,12 @@ export default function App() {
   const [fav, setFav] = useState<store.FavRecord[]>(store.loadFavorites);
   const [block, setBlock] = useState<string[]>(store.loadBlocklist);
   const [theme, setTheme] = useState<store.Theme>(() => store.loadTheme());
+  // 收藏页的 6 项视图状态提回 App：切 tab 不丢（搜索词、排序档、分组、两个快速筛选、对比勾选）
+  const [favQuery, setFavQuery] = useState('');
+  const [favSort, setFavSort] = useState<FavSort>('recent');
+  const [favGroup, setFavGroup] = useState('');
+  const [favFrom, setFavFrom] = useState<FavFilterSource>('');
+  const [favGender, setFavGender] = useState<FavFilterGender>('');
   const [compare, setCompare] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   // 撤销：收藏／拉黑／分组／导入这几步改的是本机存着的东西，点错一下没法自己复原。
@@ -130,12 +118,6 @@ export default function App() {
   };
   const [storageBroken, setStorageBroken] = useState(() => !store.storageUsable());
   const [pendingImport, setPendingImport] = useState<SavedState | null>(null);
-  const [favQuery, setFavQuery] = useState('');
-  const [favSort, setFavSort] = useState<FavSort>('recent');
-  const [favGroup, setFavGroup] = useState('');
-  // 收藏的两个快速筛选：按下的入口（生成页／自选页）与当时所属的性别档
-  const [favFrom, setFavFrom] = useState<FavFilterSource>('');
-  const [favGender, setFavGender] = useState<FavFilterGender>('');
   const fileRef = useRef<HTMLInputElement>(null);
   const narrow = useNarrowPane();
   const { offline, updateReady, applyUpdate } = usePwa();
@@ -182,17 +164,21 @@ export default function App() {
   }, [theme]);
 
   const effective: Opts = useMemo(() => ({ ...opts, exclude: [...block] }), [opts, block]);
+  // 搜索 300ms 防抖：输入框逐键生效（opts.search 照存），但 plan() 这条最贵的整池重打分
+  // 要等输入停下来再跑；结果区与池子摘要都用停下来的这份
+  const searchDebounce = useDebounced(opts.search, 300);
+  const planOpts = useMemo(() => ({ ...effective, search: searchDebounce }), [effective, searchDebounce]);
   const paged = useMemo(
     () =>
       sur
-        ? plan(sur, effective, batch, reading)
+        ? plan(sur, planOpts, batch, reading)
         : { page: [], pageNo: 0, pages: 0, pool: 0, titleCounts: new Map<string, number>() },
-    [sur, effective, batch, reading],
+    [sur, planOpts, batch, reading],
   );
   const results = paged.page;
   // plan() 已经数过一遍就不再数第二遍；没填姓时 plan 不跑，池子规模仍然要写进摘要——
   // 否则首屏只剩一片空白，用户看不出这套语料到底有多少名字可挑（0.11.0 一度把这一行丢了）
-  const poolCount = sur ? paged.pool : poolSize(effective);
+  const poolCount = sur ? paged.pool : poolSize(planOpts);
 
   const scored = useCallback(
     (id: string) => {
@@ -222,26 +208,6 @@ export default function App() {
   }, [fav, favPairs]);
   const blockList = useMemo(() => block.map((id) => scored(id)).filter((x): x is Result => !!x), [block, scored]);
   const favGroups = useMemo(() => [...new Set(fav.map((f) => f.group).filter(Boolean))] as string[], [fav]);
-  const favView = useMemo(() => {
-    // 收藏页的搜索也归一：备注里写的是简体，输入繁体也应当搜得到（表外的字符原样留着）
-    const q = toSimplified(favQuery.trim()).toLowerCase();
-    let list = favPairs;
-    if (favGroup) list = list.filter((p) => p.rec.group === favGroup);
-    if (favFrom) list = list.filter((p) => (p.rec.from ?? 'none') === favFrom);
-    // 老记录没存性别档时按当前条目重算：性别档只由用字决定，与筛选无关，重算不会变来变去
-    if (favGender) list = list.filter((p) => p.r.gender.side === favGender);
-    if (q)
-      list = list.filter(({ rec, r }) =>
-        `${r.full} ${namePinyin(r.name)} ${r.title} ${rec.note ?? ''} ${rec.group ?? ''}`.toLowerCase().includes(q),
-      );
-    const out = [...list];
-    if (favSort === 'recent')
-      out.sort((a, b) => (b.rec.ts ?? 0) - (a.rec.ts ?? 0)); // 「最近收藏」按收藏时间，不靠数组顺序碰运气
-    else if (favSort === 'score') out.sort((a, b) => b.r.total - a.r.total);
-    else if (favSort === 'strokes') out.sort((a, b) => shapeTags(a.r.name).strokes - shapeTags(b.r.name).strokes);
-    else if (favSort === 'popular') out.sort((a, b) => popScore(b.r.name) - popScore(a.r.name));
-    return out;
-  }, [favPairs, favQuery, favGroup, favSort, favFrom, favGender]);
 
   const grouped = useMemo(() => {
     const m = new Map<string, Result[]>();
@@ -280,12 +246,14 @@ export default function App() {
       afterBlock,
     });
   };
-  // 分组改名 / 删组（连同条目一起删）。改名后当前视图跟到新名字上
+  // 分组改名 / 删组（连同条目一起删）。数据改动与撤销快照都在 App 侧；
+  // 收藏页当前选中的那个分组是 App 主体的视图状态，改名跟组、解散清组都在这里
   const doRenameGroup = (from: string, to: string) => {
     if (!to || to === from) return;
     const afterFav = store.renameGroup(from, to);
     setFav(afterFav);
-    setFavGroup(to);
+    // 改名跟组：当前选中的分组就是旧组名时跟到新组名
+    setFavGroup((g) => (g === from ? to : g));
     notify(`分组「${from}」已改名为「${to}」`, {
       label: `把分组「${from}」改名为「${to}」`,
       fav,
@@ -298,7 +266,8 @@ export default function App() {
     const before = fav.filter((f) => f.group === g).length;
     const afterFav = store.clearGroup(g);
     setFav(afterFav);
-    setFavGroup('');
+    // 解散清组：当前选中的分组被解散后回空
+    setFavGroup((cur) => (cur === g ? '' : cur));
     notify(`分组「${g}」已解散，${before} 条收藏回到未分组（收藏本身没删）`, {
       label: `解散分组「${g}」`,
       fav,
@@ -307,31 +276,11 @@ export default function App() {
       afterBlock: block,
     });
   };
-  // 对比最多 3 个：到上限时说明白，不要静默不勾（原来点了第四个什么都不发生）
-  const toggleCompare = (id: string) => {
-    if (compare.includes(id)) setCompare(compare.filter((x) => x !== id));
-    else if (compare.length >= 3) notify('对比最多 3 个：先取消一个再勾新的');
-    else setCompare([...compare, id]);
-  };
+  // 备注与分组在失焦 / Enter / 卸载兜底时才写盘，且只提交真正改过的字段；
+  // 打字期间 DOM 归用户（IME 安全，与 CharField 同口径），存储不做逐键读改写
+  const patchFav = (id: string, p: { note?: string; group?: string }) => setFav(store.updateFavorite(id, p));
+  const removeFav = (id: string) => setFav(store.removeFavorite(id));
 
-  const doExportFavCsv = () => {
-    // 收藏的分组与备注存在 rec 上，不在候选条目里：导出时要显式带上，否则这两列会是空的
-    const rows = favView.map((p) => ({
-      r: p.r,
-      group: p.rec.group,
-      note: p.rec.note,
-      from: p.rec.from,
-    }));
-    if (!rows.length) {
-      notify('当前视图里没有条目可导出');
-      return;
-    }
-    downloadText(
-      favoritesCsv(rows),
-      `收藏${favGroup ? `-${favGroup}` : ''}-${new Date().toISOString().slice(0, 10)}.csv`,
-    );
-    notify(`已导出 CSV：${rows.length} 条${favGroup ? `（分组「${favGroup}」）` : '（全部）'}`);
-  };
   const doExport = () => {
     const st = buildState({ surname: sur, reading, opts, favorites: fav, blocklist: block, theme });
     downloadText(serialize(st), `naming-${new Date().toISOString().slice(0, 10)}.json`);
@@ -339,7 +288,7 @@ export default function App() {
   };
   // 候选全量导出：count:0＝一屏全展，paginate 会把整个筛选结果放进同一页，导出的就是「翻不完的池」本身
   const doExportCandidates = (fmt: 'csv' | 'json') => {
-    const all = plan(sur, { ...effective, count: 0 }, 0, reading).page;
+    const all = plan(sur, { ...planOpts, count: 0 }, 0, reading).page;
     if (!all.length) {
       notify('当前筛选没有候选可导出');
       return;
@@ -444,22 +393,6 @@ export default function App() {
   };
   const doCopy = async (r: Result | ShareName) => {
     notify((await copyText(resultSummary(r))) ? '名字信息已复制' : '复制失败');
-  };
-  const doExportList = async () => {
-    const entries = favView.filter((p) => p.r).map((p) => ({ r: p.r!, note: p.rec.note }));
-    if (!entries.length) {
-      notify('当前视图里没有可画进名单图的条目。');
-      return;
-    }
-    const { blob, qr } = await renderListCard(entries, {
-      title: sur ? `${sur} · 备选名单` : '取名 · 备选名单',
-      url: `${location.origin}${location.pathname}`,
-    });
-    downloadBlob(blob, `名单-${new Date().toISOString().slice(0, 10)}.png`);
-    notify(`名单图已生成（${entries.length} 条）${qr ? '，含扫码二维码' : '，二维码没画出来（链接过长）'}`);
-  };
-  const doPrint = () => {
-    setTimeout(() => window.print?.(), 60);
   };
 
   return (
@@ -723,179 +656,37 @@ export default function App() {
         )}
 
         {tab === 'fav' && (
-          <div className="max-w-4xl space-y-3">
-            <p className="measure text-meta leading-6 text-ink-3 no-print">
-              收藏存在本机浏览器，换设备不同步；分数会随姓氏读音选择重新计算。可加备注/分组，勾选 2–3
-              个做对比。导出可备份迁移。
-            </p>
-            <div className="flex flex-wrap items-center gap-2 no-print">
-              <input
-                value={favQuery}
-                onChange={(e) => setFavQuery(e.target.value)}
-                aria-label="搜索收藏"
-                placeholder="名字 / 拼音 / 备注 / 分组"
-                className="field w-full sm:w-56"
-              />
-              {traditionalRewrites(favQuery).length > 0 && (
-                <p role="status" className="w-full text-meta text-ink-3">
-                  按简体匹配：{traditionalRewrites(favQuery).join('、')}
-                </p>
-              )}
-              <select
-                value={favSort}
-                onChange={(e) => setFavSort(e.target.value as FavSort)}
-                aria-label="收藏排序"
-                className="field"
-              >
-                {FAV_SORTS.map((s) => (
-                  <option key={s.v} value={s.v}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-              <button onClick={() => void doExportList()} disabled={favView.length === 0} className="btn btn-outlined">
-                导出名单图
-              </button>
-              <button
-                onClick={doExportFavCsv}
-                disabled={favView.length === 0}
-                className="btn btn-outlined"
-                title="按当前搜索、来源、性别档与分组视图导出 CSV，含备注、分组、收藏来源、性别档四列"
-              >
-                导出 CSV
-              </button>
-              <button onClick={doPrint} disabled={favView.length === 0} className="btn btn-outlined">
-                打印名单
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 no-print">
-              <span className="lab">收藏来源</span>
-              {(['', 'gen', 'compose', 'none'] as FavFilterSource[]).map((v) => (
-                <button
-                  key={v || '__all'}
-                  onClick={() => setFavFrom(v)}
-                  aria-pressed={favFrom === v}
-                  className={`chip ${favFrom === v ? 'chip-accent' : 'text-ink-3'}`}
-                >
-                  {FAV_SOURCE_LABEL[v]}
-                </button>
-              ))}
-              <span className="lab ml-2">性别档</span>
-              {FAV_GENDER_FILTERS.map(({ v, label }) => (
-                <button
-                  key={v || '__any'}
-                  onClick={() => setFavGender(v)}
-                  aria-pressed={favGender === v}
-                  className={`chip ${favGender === v ? 'chip-accent' : 'text-ink-3'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {favGroups.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 no-print">
-                <span className="lab">分组</span>
-                {['', ...favGroups].map((g) => (
-                  <button
-                    key={g || '__all'}
-                    onClick={() => setFavGroup(g)}
-                    aria-pressed={favGroup === g}
-                    className={`chip ${favGroup === g ? 'chip-accent' : 'text-ink-3'}`}
-                  >
-                    {g || '全部'}
-                  </button>
-                ))}
-              </div>
-            )}
-            {/* 组名的候选只写一份：原来每张卡各带一个同 id 的 datalist，那是重复 id */}
-            <datalist id="fav-groups">
-              {favGroups.map((g) => (
-                <option key={g} value={g} />
-              ))}
-            </datalist>
-            {favGroup && (
-              <GroupTools
-                key={favGroup}
-                group={favGroup}
-                onRename={(to) => doRenameGroup(favGroup, to)}
-                onDelete={() => doDeleteGroup(favGroup)}
-              />
-            )}
-            {favAvoidHits > 0 && (
-              <p className="text-meta leading-6 text-ink-3 no-print" role="status">
-                禁用字「{opts.avoidChars}」只筛生成页；收藏里含这些字的 {favAvoidHits}{' '}
-                条照旧留在下面，要清掉就逐条取消收藏。
-              </p>
-            )}
-            {compare.length >= 2 && <Compare pairs={favPairs.filter((p) => compare.includes(p.rec.id))} />}
-            {favView.length === 0 ? (
-              <p className="rounded-card border border-dashed border-line-strong bg-surface-2 p-6 text-center text-meta text-ink-3">
-                {favPairs.length === 0 ? '还没有条目。' : '没有符合搜索／来源／性别档／分组的条目。'}
-              </p>
-            ) : (
-              favView.map(({ rec, r, stale }) => (
-                <div key={rec.id} className="space-y-2">
-                  {stale && (
-                    <p className="text-meta leading-6 text-warn no-print">
-                      这条收藏记的编号在当前候选池里找不到了，下面这张卡是按名字与出处对上的；分数可能与当初收藏时不同。
-                    </p>
-                  )}
-                  <p className="text-meta text-ink-3 no-print">
-                    来自{FAV_SOURCE_LABEL[rec.from ?? 'none']} · {FAV_GENDER_LABEL[r.gender.side]}档
-                  </p>
-                  <NameCard
-                    r={r}
-                    fav
-                    blocked={blockIds.has(rec.id)}
-                    onFav={() => toggleFav(r)}
-                    onBlock={() => toggleBlock(r)}
-                    onShare={() => void doShare(r)}
-                    onCopy={() => void doCopy(r)}
-                  />
-                  <FavCardTools
-                    rec={rec}
-                    full={r.full}
-                    compareOn={compare.includes(rec.id)}
-                    narrow={narrow}
-                    onPatch={(p) => setFav(store.updateFavorite(rec.id, p))}
-                    onToggleCompare={() => toggleCompare(rec.id)}
-                  />
-                </div>
-              ))
-            )}
-            {favLost.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-meta leading-6 text-ink-3 no-print">
-                  下面 {favLost.length}{' '}
-                  条收藏在当前候选池里已经对不上任何条目（旧版本收录过、或数据换过）。这里只留当时记下的名字与出处，不能重新打分。
-                </p>
-                {favLost.map((rec) => (
-                  <div
-                    key={rec.id}
-                    className="rounded-card border border-dashed border-line-strong bg-surface-2 p-3 space-y-1.5"
-                  >
-                    <p className="text-body text-ink-2">
-                      {rec.name ? `${sur}${rec.name}` : '一条旧收藏'}
-                      {rec.book ? ` · 《${BOOK_LABEL[rec.book]}·${rec.title}》` : ''}
-                      {rec.group ? ` · 分组「${rec.group}」` : ''}
-                    </p>
-                    {rec.line && <p className="text-meta leading-6 text-ink-3">{rec.line}</p>}
-                    {rec.note && <p className="text-meta leading-6 text-ink-3">备注：{rec.note}</p>}
-                    <div className="no-print">
-                      <button
-                        onClick={() => {
-                          setFav(store.removeFavorite(rec.id));
-                        }}
-                        className="btn btn-quiet"
-                      >
-                        删除这条
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <FavPage
+            sur={sur}
+            opts={opts}
+            favPairs={favPairs}
+            favLost={favLost}
+            favGroups={favGroups}
+            favAvoidHits={favAvoidHits}
+            blockIds={blockIds}
+            narrow={narrow}
+            notify={notify}
+            onFav={toggleFav}
+            onBlock={toggleBlock}
+            onShare={doShare}
+            onCopy={doCopy}
+            onPatchFav={patchFav}
+            onRemoveFav={removeFav}
+            onRenameGroup={doRenameGroup}
+            onDeleteGroup={doDeleteGroup}
+            favQuery={favQuery}
+            setFavQuery={setFavQuery}
+            favSort={favSort}
+            setFavSort={setFavSort}
+            favGroup={favGroup}
+            setFavGroup={setFavGroup}
+            favFrom={favFrom}
+            setFavFrom={setFavFrom}
+            favGender={favGender}
+            setFavGender={setFavGender}
+            compare={compare}
+            setCompare={setCompare}
+          />
         )}
 
         {tab === 'block' && (
@@ -968,208 +759,5 @@ function FirstVisitNote() {
     <p className="measure mx-auto rounded-card border border-dashed border-line-strong bg-surface-2 p-3 text-meta leading-6 text-ink-3 sm:p-6 sm:text-center">
       先填姓氏。名字的起点落在典籍原句的音步边界上，第二个字取同句读内隔 0–2 字的位置，两字都须在名用字表内。
     </p>
-  );
-}
-
-// 卡底那一行原来同时摆着「对比」「分组」「备注」三样，备注输入被挤到 90px 宽。
-// 现在只留整行的备注 ＋ 一个「分组／对比」入口：分组输入与对比勾选都收在入口后面，
-// 一条功能不少——分组、按组筛、整组改名／解散、对比最多三条都在。
-function FavCardTools({
-  rec,
-  full,
-  compareOn,
-  narrow,
-  onPatch,
-  onToggleCompare,
-}: {
-  rec: store.FavRecord;
-  full: string;
-  compareOn: boolean;
-  narrow: boolean;
-  onPatch: (p: { note?: string; group?: string }) => void;
-  onToggleCompare: () => void;
-}) {
-  // 宽屏默认展开、手机默认收起；用户手动开合过就以他的为准（不写 effect：同步 setState 会引发级联渲染）
-  const [override, setOverride] = useState<boolean | null>(null);
-  const open = override ?? !narrow;
-  const panel = `fav-tools-${rec.id}`;
-  return (
-    <div className="space-y-2 px-1 no-print">
-      <label className="block">
-        <span className="sr-only">{full} 的备注</span>
-        <input
-          value={rec.note ?? ''}
-          onChange={(e) => onPatch({ note: e.target.value })}
-          placeholder="为什么喜欢它"
-          className="field w-full"
-        />
-      </label>
-      <button
-        onClick={() => setOverride(!open)}
-        aria-expanded={open}
-        aria-controls={panel}
-        title="分组与对比都收在这里：给这条起个组名，或勾它进对比表（最多三条）"
-        className="btn btn-quiet"
-      >
-        <svg
-          className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`}
-          viewBox="0 0 12 12"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <path d="M4.5 2l5 4-5 4z" />
-        </svg>
-        分组／对比
-      </button>
-      {/* 当前组名写在这里而不是塞进按钮名里：按钮名带上组名会和分组筛选那一排的 chip 撞名 */}
-      {rec.group && <span className="text-meta text-ink-3">当前分组：{rec.group}</span>}
-      {open && (
-        <div id={panel} className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2">
-            <span className="lab shrink-0">分组</span>
-            <input
-              list="fav-groups"
-              value={rec.group ?? ''}
-              onChange={(e) => onPatch({ group: e.target.value })}
-              placeholder="如 女孩/备选"
-              className="field w-full min-w-0 sm:w-40"
-            />
-          </label>
-          <label className="flex min-h-11 items-center gap-1.5">
-            <input type="checkbox" checked={compareOn} onChange={onToggleCompare} className="size-6 accent-accent" />
-            <span className="text-meta text-ink-3">对比</span>
-          </label>
-          <span className="text-meta text-ink-3">勾 2–3 条出对比表，最多 3 条</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// 分组改名 / 删组：只在选中某个分组时出现
-function GroupTools({
-  group,
-  onRename,
-  onDelete,
-}: {
-  group: string;
-  onRename: (to: string) => void;
-  onDelete: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [val, setVal] = useState(group);
-  if (editing) {
-    return (
-      <form
-        className="flex flex-wrap items-center gap-2 no-print"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onRename(val.trim());
-          setEditing(false);
-        }}
-      >
-        <input
-          value={val}
-          onChange={(e) => setVal(e.target.value)}
-          aria-label={`分组「${group}」的新名字`}
-          maxLength={24}
-          placeholder="新组名"
-          className="field w-full min-w-0 sm:w-40"
-          autoFocus
-        />
-        <button type="submit" className="btn btn-outlined">
-          改名
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setVal(group);
-            setEditing(false);
-          }}
-          className="btn btn-quiet"
-        >
-          取消
-        </button>
-      </form>
-    );
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2 no-print">
-      <button onClick={() => setEditing(true)} className="btn btn-quiet">
-        改组名
-      </button>
-      <button onClick={onDelete} className="btn btn-quiet" title="解散这个分组；组里的收藏不删，回到未分组">
-        解散组
-      </button>
-      <span className="text-meta text-ink-3">组名最长 24 字；解散组只删组名，不删收藏</span>
-    </div>
-  );
-}
-
-function Compare({ pairs }: { pairs: Pair[] }) {
-  const rows: [string, (p: Pair) => string][] = [
-    ['名字', (p) => p.r.full],
-    ['读音', (p) => p.r.readings.join(' ')],
-    ['分数', (p) => `${p.r.total}`],
-    [
-      '性别风格',
-      (p) =>
-        p.r.gender.side === 'n'
-          ? '中性'
-          : `${p.r.gender.strong ? '' : '疑似'}${p.r.gender.side === 'f' ? '偏女' : '偏男'}`,
-    ],
-    [
-      '字义',
-      (p) =>
-        [...new Set([...p.r.name])]
-          .map((ch) => (glossOf(ch) ? `${ch}·${glossOf(ch)}` : ''))
-          .filter(Boolean)
-          .join('；'),
-    ],
-    [
-      '字形',
-      (p) => {
-        const s = shapeTags(p.r.name);
-        return `${s.strokesTotal != null ? `共 ${s.strokesTotal} 画` : '笔画未收录全'} · ${s.chars.map((c) => `${c.ch}${c.sx ?? '结构未收录'}`).join(' ')}`;
-      },
-    ],
-    ['用字常见度', (p) => popularity(p.r.name).band],
-    ['出处', (p) => `《${BOOK_LABEL[p.r.book]}·${p.r.title}》`],
-    ['原句', (p) => p.r.line],
-    ['今译', (p) => lineGlossOf(p.r)],
-    ['备注', (p) => p.rec.note ?? ''],
-  ];
-  return (
-    <div className="overflow-x-auto rounded-card border border-line bg-surface no-print">
-      <table className="w-full min-w-[30rem] text-body">
-        <caption className="sr-only">收藏对比</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="px-3 py-2 text-left text-meta text-ink-3">
-              对比
-            </th>
-            {pairs.map((p) => (
-              <th key={p.rec.id} scope="col" className="px-3 py-2 text-left font-serif text-title">
-                {p.r.full}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, f]) => (
-            <tr key={label} className="border-t border-line">
-              <th scope="row" className="whitespace-nowrap px-3 py-2 text-left align-top text-meta text-ink-3">
-                {label}
-              </th>
-              {pairs.map((p) => (
-                <td key={p.rec.id} className="px-3 py-2 align-top text-ink-2">
-                  {f(p)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

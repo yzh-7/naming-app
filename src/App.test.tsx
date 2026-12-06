@@ -6,6 +6,7 @@ import { BOOK_LABEL } from './engine/types';
 import { lineGlossOf, namePinyin, popScore, shapeTags } from './engine/name';
 import { at, one } from './testing';
 import { BLOCK_KEY, FAV_KEY } from './store/local';
+import * as store from './store/local';
 
 const ctxStub = () => ({
   fillStyle: '',
@@ -300,6 +301,7 @@ describe('App 集成冒烟', () => {
     fireEvent.click(at(favs, 1, '「收藏」按钮列表'));
     fireEvent.click(screen.getByRole('link', { name: /收藏 2/ }));
     fireEvent.change(one(screen.getAllByLabelText('分组'), '「分组」控件列表'), { target: { value: '备选' } });
+    fireEvent.blur(one(screen.getAllByLabelText('分组'), '「分组」控件列表'));
     expect(screen.getByRole('button', { name: '备选' })).toBeInTheDocument();
     // 组工具只在「当前看某一个分组」时出现：先点组名 chip
     fireEvent.click(screen.getByRole('button', { name: '备选' }));
@@ -490,6 +492,7 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
   it('分组改名：组名改掉后当前视图跟着走，卡上的组名也换成新的', () => {
     favPageWith(2);
     fireEvent.change(at(groupInputs(), 0, '收藏卡的分组输入框列表'), { target: { value: '备选' } });
+    fireEvent.blur(at(groupInputs(), 0, '收藏卡的分组输入框列表'));
     fireEvent.click(screen.getByRole('button', { name: '备选' })); // 选中这个分组，组工具才出现
     fireEvent.click(screen.getByRole('button', { name: '改组名' }));
     const rename = screen.getByLabelText('分组「备选」的新名字') as HTMLInputElement;
@@ -504,6 +507,7 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
   it('解散组只删组名不删收藏：条目回到未分组，条数写在反馈里', () => {
     favPageWith(2);
     fireEvent.change(at(groupInputs(), 0, '收藏卡的分组输入框列表'), { target: { value: '备选' } });
+    fireEvent.blur(at(groupInputs(), 0, '收藏卡的分组输入框列表'));
     fireEvent.click(screen.getByRole('button', { name: '备选' }));
     fireEvent.click(screen.getByRole('button', { name: '解散组' }));
     expect(screen.getByText('分组「备选」已解散，1 条收藏回到未分组（收藏本身没删）')).toBeInTheDocument();
@@ -861,6 +865,7 @@ describe('撤销这几步（0.18.0）', () => {
     fireEvent.click(one(screen.getAllByRole('button', { name: '收藏' }), '「收藏」按钮列表'));
     fireEvent.click(screen.getByRole('link', { name: /收藏 1/ }));
     fireEvent.change(one(screen.getAllByLabelText('分组'), '「分组」控件列表'), { target: { value: '备选' } });
+    fireEvent.blur(one(screen.getAllByLabelText('分组'), '「分组」控件列表'));
     fireEvent.click(screen.getByRole('button', { name: '备选' }));
     fireEvent.click(screen.getByRole('button', { name: '解散组' }));
     expect(favs()[0]?.group ?? '').toBe('');
@@ -875,6 +880,7 @@ describe('撤销这几步（0.18.0）', () => {
     fireEvent.click(one(screen.getAllByRole('button', { name: '收藏' }), '「收藏」按钮列表'));
     fireEvent.click(screen.getByRole('link', { name: /收藏 1/ }));
     fireEvent.change(one(screen.getAllByLabelText(/的备注/), '备注输入'), { target: { value: '留着叫苏晚' } });
+    fireEvent.blur(one(screen.getAllByLabelText(/的备注/), '备注输入'));
     fireEvent.click(undoBtn());
     expect(screen.getByText('撤销失效：这一步之后又改过收藏或名单，不能拿旧状态覆盖它')).toBeInTheDocument();
     expect(favs()).toHaveLength(1);
@@ -888,5 +894,168 @@ describe('撤销这几步（0.18.0）', () => {
     fireEvent.click(one(screen.getAllByRole('button', { name: '按拼音看' }), '「按拼音看」按钮列表'));
     expect(screen.getByText(/^按拼音「/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^撤销「/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('E1 备注/分组失焦提交（11 §1.5）', () => {
+  const noteInput = () => one(screen.getAllByLabelText(/的备注/), '备注输入') as HTMLInputElement;
+  const groupInput = () => one(screen.getAllByPlaceholderText('如 女孩/备选'), '分组输入') as HTMLInputElement;
+
+  // 渲染 App、填姓、收藏 1 条、切到收藏页并展开卡片工具
+  function favOne() {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('姓（可复姓）'), { target: { value: '苏' } });
+    fireEvent.click(one(screen.getAllByRole('button', { name: '收藏' }), '「收藏」按钮列表'));
+    fireEvent.click(screen.getByRole('link', { name: /收藏 1/ }));
+  }
+
+  it('连敲 3 个字符未失焦：patchFav 一次都不该调', () => {
+    const spy = vi.spyOn(store, 'updateFavorite');
+    favOne();
+    fireEvent.change(noteInput(), { target: { value: 'abc' } });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('失焦后恰好提交一次，payload 只含 { note }', () => {
+    const spy = vi.spyOn(store, 'updateFavorite');
+    favOne();
+    fireEvent.change(noteInput(), { target: { value: '新备注' } });
+    fireEvent.blur(noteInput());
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(expect.any(String), { note: '新备注' });
+    spy.mockRestore();
+  });
+
+  it('未改动失焦：0 次提交', () => {
+    const spy = vi.spyOn(store, 'updateFavorite');
+    favOne();
+    fireEvent.blur(noteInput());
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('分组输入 + Enter：提交 1 次 { group }', () => {
+    const spy = vi.spyOn(store, 'updateFavorite');
+    favOne();
+    fireEvent.change(groupInput(), { target: { value: '备选' } });
+    fireEvent.keyDown(groupInput(), { key: 'Enter' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(expect.any(String), { group: '备选' });
+    spy.mockRestore();
+  });
+
+  it('外部组名变更后输入框跟随（key 重挂载）', () => {
+    favOne();
+    fireEvent.change(groupInput(), { target: { value: '甲组' } });
+    fireEvent.blur(groupInput());
+    expect(groupInput().value).toBe('甲组');
+    // 通过组工具改名
+    fireEvent.click(screen.getByRole('button', { name: '甲组' }));
+    fireEvent.click(screen.getByRole('button', { name: '改组名' }));
+    const rename = screen.getByLabelText('分组「甲组」的新名字') as HTMLInputElement;
+    fireEvent.change(rename, { target: { value: '乙组' } });
+    fireEvent.click(screen.getByRole('button', { name: '改名' }));
+    // 输入框应跟随到新组名
+    expect(groupInput().value).toBe('乙组');
+  });
+
+  it('清空备注失焦：提交 { note: "" }', () => {
+    const spy = vi.spyOn(store, 'updateFavorite');
+    favOne();
+    // 先写一条备注
+    fireEvent.change(noteInput(), { target: { value: '旧备注' } });
+    fireEvent.blur(noteInput());
+    spy.mockClear();
+    // 清空
+    fireEvent.change(noteInput(), { target: { value: '' } });
+    fireEvent.blur(noteInput());
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(expect.any(String), { note: '' });
+    spy.mockRestore();
+  });
+
+  it('撤销恢复后输入框值跟随新 rec', () => {
+    favOne();
+    fireEvent.change(noteInput(), { target: { value: '留着叫苏晚' } });
+    fireEvent.blur(noteInput());
+    // 撤销收藏
+    fireEvent.click(screen.getByRole('button', { name: /撤销「收藏/ }));
+    // 回到生成页再收藏
+    fireEvent.click(screen.getByRole('link', { name: /生成/ }));
+    fireEvent.click(one(screen.getAllByRole('button', { name: '收藏' }), '「收藏」按钮列表'));
+    fireEvent.click(screen.getByRole('link', { name: /收藏 2/ }));
+    // 备注输入框应反映新 rec（空值）
+    expect(noteInput().value).toBe('');
+  });
+});
+
+describe('E2 收藏页视图状态切 tab 往返（11 §2.5）', () => {
+  function favPageWith2() {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('姓（可复姓）'), { target: { value: '苏' } });
+    const favBtns = screen.getAllByRole('button', { name: '收藏' });
+    fireEvent.click(at(favBtns, 0, '「收藏」按钮列表'));
+    fireEvent.click(at(favBtns, 1, '「收藏」按钮列表'));
+    fireEvent.click(screen.getByRole('link', { name: /收藏 2/ }));
+  }
+
+  it('往返搜索词：切走再切回，搜索框保留', () => {
+    favPageWith2();
+    fireEvent.change(screen.getByLabelText('搜索收藏'), { target: { value: '归' } });
+    // 切到生成页
+    fireEvent.click(screen.getByRole('link', { name: /生成/ }));
+    // 切回收藏页
+    fireEvent.click(screen.getByRole('link', { name: /收藏 2/ }));
+    expect((screen.getByLabelText('搜索收藏') as HTMLInputElement).value).toBe('归');
+  });
+
+  it('勾 2 条对比：切走再切回，对比勾选仍在', () => {
+    favPageWith2();
+    const cb = screen.getAllByLabelText('对比');
+    fireEvent.click(cb[0]!);
+    fireEvent.click(cb[1]!);
+    // 切到生成页
+    fireEvent.click(screen.getByRole('link', { name: /生成/ }));
+    // 切回收藏页
+    fireEvent.click(screen.getByRole('link', { name: /收藏 2/ }));
+    const cb2 = screen.getAllByLabelText('对比');
+    expect((cb2[0] as HTMLInputElement).checked).toBe(true);
+    expect((cb2[1] as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('排序 + 分组往返保留', () => {
+    favPageWith2();
+    // 先设分组
+    fireEvent.change(screen.getAllByPlaceholderText('如 女孩/备选')[0]!, { target: { value: '女孩' } });
+    fireEvent.blur(screen.getAllByPlaceholderText('如 女孩/备选')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '女孩' }));
+    // 改排序
+    fireEvent.change(screen.getByLabelText('收藏排序'), { target: { value: 'score' } });
+    // 切走再切回
+    fireEvent.click(screen.getByRole('link', { name: /生成/ }));
+    fireEvent.click(screen.getByRole('link', { name: /收藏 2/ }));
+    expect((screen.getByLabelText('收藏排序') as HTMLSelectElement).value).toBe('score');
+    // 分组选中态也应在（组 chip 仍可见）
+    expect(screen.getByRole('button', { name: '女孩' })).toBeInTheDocument();
+  });
+
+  it('改名跟组 / 解散清组', () => {
+    favPageWith2();
+    // 设分组 → 选中
+    fireEvent.change(screen.getAllByPlaceholderText('如 女孩/备选')[0]!, { target: { value: '备选' } });
+    fireEvent.blur(screen.getAllByPlaceholderText('如 女孩/备选')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '备选' }));
+    // 改名
+    fireEvent.click(screen.getByRole('button', { name: '改组名' }));
+    const rename = screen.getByLabelText('分组「备选」的新名字') as HTMLInputElement;
+    fireEvent.change(rename, { target: { value: '新备选' } });
+    fireEvent.click(screen.getByRole('button', { name: '改名' }));
+    // 分组 chip 应跟到新名
+    expect(screen.getByRole('button', { name: '新备选' })).toBeInTheDocument();
+    // 解散
+    fireEvent.click(screen.getByRole('button', { name: '解散组' }));
+    // chip 消失，选中态回空
+    expect(screen.queryByRole('button', { name: '新备选' })).not.toBeInTheDocument();
   });
 });
