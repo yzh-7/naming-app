@@ -246,6 +246,36 @@ describe('性别判定：三档互斥（偏男／中性／偏女）', () => {
     expect(genderOf(weak!).strong).toBe(false);
     expect(genderOf(strong!).strong).toBe(true);
   });
+  it('basis 是打分唯一参照：改 why 文案不会悄悄改分（P1 修复回归）', () => {
+    // 中性档「两表都有字」是正证，命中中性档时给 +3；「无信号」只说没证据，不加不减。
+    // 两者都产生一条「中性匹配」明细，但分值由 basis 决定，不再靠 why.startsWith('两表')。
+    const both = one(
+      POOL.filter((p) => genderOf(p.name).basis === 'both-tables'),
+      '两表混用的中性名',
+    );
+    const dBoth = scoreItem('苏', both, opts({ gender: 'n' }), 0).deltas.filter((d) => d.rule.startsWith('中性匹配'));
+    expect(dBoth).toHaveLength(1);
+    expect(at(dBoth, 0, '「中性匹配」明细').delta, '两表都有字＝中性档正证，应给 +3').toBe(3);
+
+    const silent = one(
+      POOL.filter((p) => {
+        const g = genderOf(p.name);
+        return g.side === 'n' && g.basis === 'no-signal';
+      }),
+      '无性别信号的中性名',
+    );
+    const dSilent = scoreItem('苏', silent, opts({ gender: 'n' }), 0).deltas.filter((d) =>
+      d.rule.startsWith('中性匹配'),
+    );
+    expect(dSilent, '无信号的中性命中仍记一条明细，但分值应为 0').toHaveLength(1);
+    expect(at(dSilent, 0, '「中性匹配」明细').delta, '无信号不加减分').toBe(0);
+
+    // 不变式：strong 只可能出现在 unilateral（单侧字表命中）里；其它 basis 一律 strong=false
+    for (const p of POOL) {
+      const g = genderOf(p.name);
+      if (g.strong) expect(g.basis, `strong 名「${p.name}」的 basis 必须是 unilateral`).toBe('unilateral');
+    }
+  });
   it('筛选：三档互斥——反向名与中性名都不进偏男/偏女，疑似名留在自己那一档', () => {
     const f = (name: string) => genderOf(name).side === 'f';
     const m = (name: string) => genderOf(name).side === 'm';

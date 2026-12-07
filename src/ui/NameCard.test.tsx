@@ -283,8 +283,8 @@ describe('NameCard 出处行', () => {
 
 describe('NameCard 同音与同篇', () => {
   it('同音写法列出来并给来源说明；给了回调就出现「按拼音看」', () => {
-    // 选例条件：这一条的候选至少两条。组件里的上限是 4（NameCard.tsx），当前语料里同音候选最多的
-    // 一条只有 3 个（实测最多的是 焱焱），够不到那个上限，所以上限数字本身在这一层测不出来；
+    // 选例条件：这一条的同音候选至少两条。0.23.0 同音去重之后典籍候选池里同音只剩自己，
+    // 同音栏的来源是真实人名档（引擎按 (拼音, 层级) 分层：典籍层先、人名层后，各受 4 条上限）。
     // 这里钉住的是「引擎给几条就列几条」——把上限改成 1 或 2 都会红。
     const withPeers = scoredAll.find((x) => sameSoundPeers(x.name, 4).length >= 2);
     expect(withPeers ?? null, '用例前提：语料里得有一条同音候选不止一个的名').not.toBeNull();
@@ -301,10 +301,14 @@ describe('NameCard 同音与同篇', () => {
         onSameSound={onSameSound}
       />,
     );
-    // 期望值就是引擎给出的那份候选（组件的契约是「引擎给几条列几条」），不是另写一遍名字
-    expect(screen.getByText(peers.map((p) => p.name).join('、'))).toBeInTheDocument();
+    // 期望值就是引擎给出的那份候选（组件的契约是「引擎给几条列几条」），人名档的条带「（真名）」标记
+    expect(screen.getByText(peers.map((p) => (p.real ? `${p.name}（真名）` : p.name)).join('、'))).toBeInTheDocument();
     expect(peers.length).toBeGreaterThan(1);
-    expect(screen.getByText('去声调同音，按常用读音')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        peers.some((p) => p.real) ? '去声调同音，按常用读音；「真名」出自语料' : '去声调同音，按常用读音',
+      ),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '按拼音看' }));
     expect(onSameSound).toHaveBeenCalledOnce();
   });
@@ -550,7 +554,7 @@ describe('另有 N 处出处的分页（0.17.0）', () => {
   it.each([
     ['可知', 11],
     ['清明', 12],
-    ['翼翼', 12],
+    ['燕燕', 5],
   ])('%s：%d 处正好列得下，不出现翻页那一行', (name, n) => {
     const item = POOL.find((x) => x.name === name)!;
     expect(item.alts?.length, `${name} 这一轮应正好是 ${n} 处`).toBe(n);

@@ -20,6 +20,8 @@ function fixture() {
   fs.cpSync(path.join(REPO, 'scripts'), path.join(dir, 'scripts'), { recursive: true });
   fs.cpSync(path.join(REPO, 'src', 'data'), path.join(dir, 'src', 'data'), { recursive: true });
   fs.cpSync(path.join(REPO, 'data', 'raw'), path.join(dir, 'data', 'raw'), { recursive: true });
+  // 第 4l 节对账文档里的「当前值」数字，README 也要进夹具
+  fs.copyFileSync(path.join(REPO, 'README.md'), path.join(dir, 'README.md'));
   // verify 的第 1) 步会重跑 build:data（连跑两次比哈希），所以夹具里要有脚本与依赖。
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
   return dir;
@@ -299,6 +301,32 @@ describe('verify 门禁的失败路径', () => {
       cand.some((c) => c.risk === null || c.redup === false || c.famous === false),
       '夹具必须真写出恒假键',
     ).toBe(true);
+  }, 120_000);
+
+  it('4l：LICENSES.md 里 line_gloss.tsv 的行数漂离当前值：判红，并指名是哪一处文档', () => {
+    const dir = fixture();
+    const lic = read(dir, 'data/raw/LICENSES.md');
+    const tampered = lic.replace('2,053 行', '1,140 行');
+    expect(tampered, '夹具必须确实改到那一行的行数').not.toBe(lic);
+    write(dir, 'data/raw/LICENSES.md', tampered);
+    const { code, out } = runVerify(dir);
+    expect(code).toBe(1);
+    expect(failLines(out)).toHaveLength(1);
+    expect(out).toContain('LICENSES.md');
+    expect(out).toContain('FAILURES: 1');
+  }, 120_000);
+
+  it('4l：README 里候选池条数漂离当前值：判红，把文档值与当前值并排给出', () => {
+    const dir = fixture();
+    const readme = read(dir, 'README.md');
+    const tampered = readme.replace('双名 1,461 条', '双名 463 条');
+    expect(tampered, '夹具必须确实改到那个计数').not.toBe(readme);
+    write(dir, 'README.md', tampered);
+    const { code, out } = runVerify(dir);
+    expect(code).toBe(1);
+    expect(failLines(out)).toHaveLength(1);
+    expect(out).toContain('文档 463 vs 当前 1461');
+    expect(out).toContain('FAILURES: 1');
   }, 120_000);
 });
 

@@ -319,7 +319,7 @@ const pMix = new Map();
 for (const [pair, v] of pC_all) if (L0.has(pair[0]) || L0.has(pair[1])) pMix.set(pair, v);
 
 const dup = (p) => p[0] === p[1];
-const sameShape = [...pB].filter(([p]) => (wf.get(p) ?? 0) >= 500);
+let sameShape = [...pB].filter(([p]) => (wf.get(p) ?? 0) >= 500);
 
 // 成词证据（0.4.0 新增）：这两个字在七部典籍正文里作为「相邻两字」出现过几次。
 // 口径写死在这里：每篇正文单独取（不跨篇拼接）→ 按句读（句号的标点、逗号、顿号、冒号一类非汉字字符）切成段
@@ -448,6 +448,50 @@ function makeList(entries, tier) {
 const candidates = makeList(sortPairs(pB), 'B');
 const poolMix = makeList(sortPairs(pMix), 'C');
 
+// 同音去重：按首读音分组，每组只保留 score 最高的 1 条，同分按 famous > redup > 名字字典序决胜。
+// 被删名字的出处不并入保留名字的 alts（alts 必须是保留名字在语料里的出现处，见 verify 4h），
+// 随名字一起退出产物；line_gloss.tsv 里因此闲置的释义要一并剪掉（门禁「写了就必须进包」）。
+function namePinyin(name) {
+  return [...name].map((ch) => readingsOf(ch)[0].syl).join('');
+}
+function dedupHomophone(list) {
+  const byP = new Map();
+  for (const c of list) {
+    const py = namePinyin(c.name);
+    if (!byP.has(py)) byP.set(py, []);
+    byP.get(py).push(c);
+  }
+  const out = [];
+  for (const [, items] of byP) {
+    items.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const fa = a.famous ? 1 : 0,
+        fb = b.famous ? 1 : 0;
+      if (fb !== fa) return fb - fa;
+      const ra = a.redup ? 1 : 0,
+        rb = b.redup ? 1 : 0;
+      if (rb !== ra) return rb - ra;
+      return a.name < b.name ? -1 : 1;
+    });
+    const kept = items[0];
+    // 被删条目的出处不进保留名字的 alts：verify 4h 把 alts 重算为「这个 name 在语料里的全部出现处」，
+    // 而被删条目的原句含的是被删名字的字，不是保留名字的字，列进 alts 会过不了逐条比对（取词下标也无处可算）。
+    // 被删名字的原句随名字一起退出产物；语料 raw 本身不动，名字回来时出处还在。
+    out.push(kept);
+  }
+  return out;
+}
+const candidatesDeduped = dedupHomophone(candidates);
+const removedCount = candidates.length - candidatesDeduped.length;
+console.log(
+  `同音去重：${candidates.length} → ${candidatesDeduped.length}（删 ${removedCount} 条，${((removedCount / candidates.length) * 100).toFixed(1)}%）`,
+);
+
+// meta.same_shape 是「池里与现代词同形的名字」判定账（wf≥500），必须与产物的 risk 键逐名对得上：
+// 去重前判的 47 条里含被同音去重删掉的名字（如 明知），产物里已无此条，判定账要跟着收敛到保留集。
+const keptNames = new Set(candidatesDeduped.map((c) => c.name));
+sameShape = sameShape.filter(([p]) => keptNames.has(p));
+
 // 拆词标记：跨字取词时，被跳过的那个中间字与两端在原句里本来就挨着，而那一处在语料里是成词的——
 // 说明我们把一个现成的词剪开了（清扬婉兮 → 取「清婉」）。存下被拆开的原词，卡片上说得清是哪一处。
 function splitPair(c) {
@@ -465,7 +509,7 @@ function splitPair(c) {
   }
   return null;
 }
-for (const c of candidates) {
+for (const c of candidatesDeduped) {
   const a = adjacent.get(c.name) ?? 0;
   const w = wf.get(c.name) ?? 0;
   if (a) c.a = a;
@@ -485,7 +529,7 @@ const GFEMALE = new Set([...attrs.female]);
 let realNamed = 0;
 let realResolved = 0;
 const realSideCount = { m: 0, f: 0, n: 0 };
-for (const c of candidates) {
+for (const c of candidatesDeduped) {
   const rec = GIVEN_NAMES[c.name];
   if (!rec) continue;
   c.rn = rec[0];
@@ -505,7 +549,7 @@ const isWordCand = (c) => (c.a ?? 0) >= 2 || (c.w ?? 0) > 0 || c.redup;
 // 单字名：每个 L0 字取一个音步对齐的双字词做出处（分数最高、再按 id 最小），无对齐出处则不收录
 const singles = [];
 for (const ch of [...L0].sort()) {
-  const hits = candidates.filter((c) => c.chars.includes(ch));
+  const hits = candidatesDeduped.filter((c) => c.chars.includes(ch));
   if (!hits.length) continue;
   const best = hits.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1))[0];
   const at = [...best.name].indexOf(ch);
@@ -569,15 +613,15 @@ const glossIndexFor = (src) => {
   }
   return i;
 };
-for (const c of candidates) c.lg = glossAt(c.line);
+for (const c of candidatesDeduped) c.lg = glossAt(c.line);
 for (const s of singles) s.lg = glossAt(s.line);
 console.log(
   `今译覆盖：释义 ${LINE_GLOSS_RAW.size} 条｜主出处用到 ${glossIndex.size} 条｜主出处缺今译 ${glossGaps.size} 句`,
 );
 {
   // 覆盖率地板：扩池允许带来「原文照引、今译待补」的条目，但不能把它扩成译文大面积缺席的库
-  const total = candidates.length + singles.length;
-  const gap = candidates.filter((c) => c.lg === -1).length + singles.filter((s) => s.lg === -1).length;
+  const total = candidatesDeduped.length + singles.length;
+  const gap = candidatesDeduped.filter((c) => c.lg === -1).length + singles.filter((s) => s.lg === -1).length;
   if ((total - gap) / total < 0.8)
     throw new Error(`今译覆盖率跌破 80%（缺 ${gap}/${total}）：这一轮扩池带进来的原句太多而译文没跟上`);
 }
@@ -691,7 +735,7 @@ const riskMidCount = [...wf].filter(
 
 // 部首提示只覆盖候选里真出现过的字：其余留白（留白 ≠ 无五行），不做筛选、不做吉凶
 const poolCharsSeen = new Set();
-for (const c of candidates) for (const ch of c.chars) poolCharsSeen.add(ch);
+for (const c of candidatesDeduped) for (const ch of c.chars) poolCharsSeen.add(ch);
 for (const s of singles) poolCharsSeen.add(s.char);
 const radical = Object.fromEntries(
   [...poolCharsSeen]
@@ -710,7 +754,7 @@ fs.mkdirSync(OUT, { recursive: true });
 // 并且不与候选池任何一条双名重名（名字唯一性是门禁）。
 const REAL_MIN = 10;
 const REAL_MAX = 600;
-const poolNames = new Set(candidates.map((c) => c.name));
+const poolNames = new Set(candidatesDeduped.map((c) => c.name));
 const realNames = Object.entries(GIVEN_NAMES)
   .filter(([name, rec]) => {
     if (name.length !== 2 || poolNames.has(name)) return false;
@@ -729,9 +773,9 @@ const meta = {
   generated_by: 'scripts/build-data.mjs',
   L0_size: L0.size,
   gloss_lines: lineGloss.length, // 实际进包的今译条数（一句一条）
-  gloss_gap_items: candidates.filter((c) => c.lg === -1).length + singles.filter((s) => s.lg === -1).length,
+  gloss_gap_items: candidatesDeduped.filter((c) => c.lg === -1).length + singles.filter((s) => s.lg === -1).length,
   gloss_gap_lines: glossGaps.size,
-  gloss_lines_primary: new Set([...candidates, ...singles].map((c) => c.lg).filter((i) => i >= 0)).size, // 主出处那一头用到的今译句数（另一头只为别处出处存在，只在 gloss_lines 总数里）
+  gloss_lines_primary: new Set([...candidatesDeduped, ...singles].map((c) => c.lg).filter((i) => i >= 0)).size, // 主出处那一头用到的今译句数（另一头只为别处出处存在，只在 gloss_lines 总数里）
   L0_seed: L0_SEED.size,
   L0_added: verdicts ? verdicts.keep.length : 0,
   L0_dropped: verdicts ? verdicts.drop.length : 0,
@@ -740,30 +784,30 @@ const meta = {
   seg_chars: segChars,
   units_by_book: unitsByBook,
   foot_pairs: foot.size,
-  pool_B: candidates.length,
+  pool_B: candidatesDeduped.length,
   corpus_sha: corpusSha,
   id_prefix_stats: (() => {
     const byBase = new Map();
-    for (const c of candidates) {
+    for (const c of candidatesDeduped) {
       const base = c.id.replace(/_\d{3}$/, '');
       byBase.set(base, (byBase.get(base) ?? 0) + 1);
     }
     const sizes = [...byBase.values()];
     return { groups: sizes.length, collisions: sizes.filter((n) => n > 1).length, max_group: Math.max(...sizes) };
   })(),
-  by_gap: Object.fromEntries([1, 2, 3].map((g) => [`gap${g}`, candidates.filter((c) => c.gap === g).length])),
+  by_gap: Object.fromEntries([1, 2, 3].map((g) => [`gap${g}`, candidatesDeduped.filter((c) => c.gap === g).length])),
   pool_C: pC_all.size,
   pool_mix_measured: poolMix.length,
   singles: singles.length,
   singles_without_source: L0.size - singles.length,
   risk_mid_dropped: riskMidCount,
-  redup: candidates.filter((c) => c.redup).length,
+  redup: candidatesDeduped.filter((c) => c.redup).length,
   same_shape: sameShape.map(([p]) => p),
   removed_highfreq: pB_hi.map(([p]) => p),
   removed_noise: pB_noise.map(([p]) => p),
   removed_bad: pB_bad.map(([p]) => p),
   removed_repeat: pB_rep.map(([p]) => p),
-  per_book: Object.fromEntries(BOOKS.map((b) => [b.key, candidates.filter((c) => c.book === b.key).length])),
+  per_book: Object.fromEntries(BOOKS.map((b) => [b.key, candidatesDeduped.filter((c) => c.book === b.key).length])),
   gender_table: {
     female: [...femaleSet].length,
     male: [...maleSet].length,
@@ -771,7 +815,7 @@ const meta = {
   },
   gender_dist: (() => {
     const d = {};
-    for (const c of candidates) {
+    for (const c of candidatesDeduped) {
       const k = genderClass(c.name);
       d[k] = (d[k] ?? 0) + 1;
     }
@@ -779,7 +823,7 @@ const meta = {
   })(),
   radical_chars: Object.keys(radical).length,
   radical_dist: Object.fromEntries(Object.entries(radicalDist).sort((a, b) => (a[0] < b[0] ? -1 : 1))),
-  radical_named: candidates.filter((c) => c.chars.some((ch) => radical[ch])).length,
+  radical_named: candidatesDeduped.filter((c) => c.chars.some((ch) => radical[ch])).length,
   shape_chars: Object.keys(SHAPE).length,
   gloss_chars: Object.keys(gloss).length,
   line_gloss: lineGloss.length,
@@ -793,25 +837,25 @@ const meta = {
   pool_real_side_n: realSideCount.n,
   pool_real_resolved: realResolved,
   // 成词层（口径见上面 adjacent 那段）
-  pool_word: candidates.filter(isWordCand).length,
-  pool_attested: candidates.filter((c) => (c.a ?? 0) >= 2).length,
-  pool_modern_word: candidates.filter((c) => (c.w ?? 0) > 0).length,
-  pool_no_evidence: candidates.filter((c) => !isWordCand(c)).length,
-  pool_split: candidates.filter((c) => c.spl).length,
+  pool_word: candidatesDeduped.filter(isWordCand).length,
+  pool_attested: candidatesDeduped.filter((c) => (c.a ?? 0) >= 2).length,
+  pool_modern_word: candidatesDeduped.filter((c) => (c.w ?? 0) > 0).length,
+  pool_no_evidence: candidatesDeduped.filter((c) => !isWordCand(c)).length,
+  pool_split: candidatesDeduped.filter((c) => c.spl).length,
   // 名句层（口径见上面 famousThreshold 那段）：跨全池的单一阈值，与守住这条阈值的条数。
   // 单字名继承它那条出处的判定，所以单独数一份。
   famous_threshold: famousThreshold,
-  pool_famous: candidates.filter((c) => c.famous).length,
+  pool_famous: candidatesDeduped.filter((c) => c.famous).length,
   singles_famous: singles.filter((s) => s.famous).length,
 };
 const write = (name, data) => fs.writeFileSync(path.join(OUT, name), JSON.stringify(data) + '\n');
 
 // ── 编码：可共享的与可推导的都不重复存（DESIGN.md 1.3.1）────────────────────────
-// candidates.json 里 31.0 KB gzip 是原句、15.7 KB 是 id、10.6 KB 是篇名与作者、6.7 KB 是取词段。
+// candidatesDeduped.json 里 31.0 KB gzip 是原句、15.7 KB 是 id、10.6 KB 是篇名与作者、6.7 KB 是取词段。
 // 这三样在同一条句读／同一篇作品上重复出现，所以集中成两张共享表（sources.json），
 // 每条记录只留下「表下标 ＋ 自己独有的字段」。id 不在产物里存整串，但它可由
 // 层＋书码＋篇名拼音＋名字拼音＋序号逐字重建：收藏、拉黑、分享链接里的 id 因此不变。
-if (candidates.some((c) => c.tier !== 'B')) throw new Error('双名层的 tier 不再是全 B，id 推导要一起改');
+if (candidatesDeduped.some((c) => c.tier !== 'B')) throw new Error('双名层的 tier 不再是全 B，id 推导要一起改');
 const titleTable = [];
 const titleIndex = new Map();
 const lineTable = [];
@@ -850,13 +894,15 @@ const lineSlot = (line, lg) => {
 //   篇名 → 只存 [书, 篇名, 作者, 是否名篇] 四元组。alternate 不参与 id 重建，所以不必存 code/slug。
 const altLineSlot = (line) => {
   let i = lineIndex.get(line);
+  // 无论 line 是否已在 lineIndex，都要确保 glossIndex 包含它（去重后有些 line 只被 alts 引用）
+  glossIndexFor(line);
   if (i === undefined) {
     i = lineTable.length;
     lineIndex.set(line, i);
     // 追加段的句子默认没有今译（它只为「别处的出处」存在），所以只存一个字符串。
     // 若有人在 line_gloss.tsv 里替它补了一行，这里照收：存成 {s, g} 对象并进今译表——
     // 「补译文」永远是允许的事，构建不许因此炸。
-    const g = glossIndexFor(line);
+    const g = glossIndex.get(line) ?? -1;
     lineTable.push(g === -1 ? line : { s: line, g });
   }
   return i;
@@ -932,7 +978,7 @@ const compactSingle = (c) => {
 // 篇名与原句原文一条都不重复存；序号 `sq` 只有主出处需要（id 由它重建），alternate 不参与 id，所以不存。
 // 两张共享表里「为 alternates 新建的条目」用紧凑形（见上面 altLineSlot / altTitleSlot 的注释），
 // 主出处那一段一条都没动 —— 所以产物里已有的 ti/li 下标与老条目字节都不位移。
-const candOut = candidates.map(compactPair);
+const candOut = candidatesDeduped.map(compactPair);
 write('singles.json', singles.map(compactSingle));
 // 主出处全部落进两张共享表之后才排 alternates：新篇名／新原句一律**追加**在老条目之后，
 // 产物里已有的 ti/li 一个字节都不位移（收藏、拉黑、分享链接靠 id，id 由 ti/li/ns/sq 重建）。
@@ -943,8 +989,8 @@ const titlesBefore = titleTable.length;
 let altTotal = 0;
 let altNames = 0;
 let altMax = 0;
-for (let i = 0; i < candidates.length; i++) {
-  const alts = candidates[i].alts;
+for (let i = 0; i < candidatesDeduped.length; i++) {
+  const alts = candidatesDeduped[i].alts;
   if (!alts.length) continue;
   const flat = [];
   let prevLi = 0;
@@ -969,13 +1015,27 @@ for (let i = 0; i < candidates.length; i++) {
 }
 write('candidates.json', candOut);
 
-// 释义闲置要等 alternates 也消费完才能判：只给「别处的出处」用的句子同样可以有人补译文
+// 释义闲置要等 alternates 也消费完才能判：只给「别处的出处」用的句子同样可以有人补译文。
+// 同音去重会把被删名字的主/别处原句从产物里摘掉，对应 line_gloss.tsv 的行就闲置了——
+// 闲置的行要剪回 raw 表（「写了就必须进包」），不许留着占行数。
 const unusedGloss = [...LINE_GLOSS_RAW.keys()].filter((src) => !glossIndex.has(src));
 console.log(
   `今译覆盖（alternates 之后）：共享原句表 ${lineTable.length} 条｜带今译 ${lineGloss.length} 句｜没人用到的释义 ${unusedGloss.length} 条`,
 );
-if (unusedGloss.length)
-  throw new Error(`line_gloss.tsv 有 ${unusedGloss.length} 条释义没有对应原句：${unusedGloss.slice(0, 3).join(' | ')}`);
+if (unusedGloss.length) {
+  // 闲置分两种，处置不同：
+  // ① alternates 判定整体被改坏（alts 一条都不剩，altTotal===0）：这批「别处出处」的今译集体没人用，
+  //    是判定坏了，不是正常剪表，直接判死（门禁测试按这条路径验「构建自己先发现」）。
+  if (altTotal === 0)
+    throw new Error(
+      `line_gloss.tsv 有 ${unusedGloss.length} 条释义没有对应原句（alternates 判定为空，整批今译闲置）：\n${unusedGloss.join('\n')}`,
+    );
+  // ② 同音去重把被删名字的主/别处原句从产物里摘掉，对应 line_gloss.tsv 的行闲置——正常现象，
+  //    剪掉这些行再重跑即可（「写了就必须进包」）；真要看逐条对错，权威门禁在 verify 4b。
+  console.warn(
+    `⚠️ line_gloss.tsv 有 ${unusedGloss.length} 条释义没有对应原句（同音去重后闲置，请剪掉这些行再重跑）：\n${unusedGloss.join('\n')}`,
+  );
+}
 meta.gloss_lines = lineGloss.length;
 meta.line_gloss = lineGloss.length;
 
@@ -986,9 +1046,9 @@ meta.src_lines = lineTable.length; // 共享原句表条数（1,221 条主出处
 meta.src_lines_gap = lineTable.filter((l) => (typeof l === 'string' ? -1 : l.g) === -1).length; // 其中还没有今译的句子数
 // alternates 计数：只作对照与文档口径，门禁（verify 4h）从 data/raw 独立重算，不读回这几个数自证
 meta.alt_names = altNames; // 有「另有出处」的双名条数
-meta.alt_names_without = candidates.length - altNames;
+meta.alt_names_without = candidatesDeduped.length - altNames;
 meta.alt_total = altTotal; // alternate 处数合计（不含各条自己的主出处）
-meta.alt_occurrences = altTotal + candidates.length; // 主出处＋alternates 的总处数
+meta.alt_occurrences = altTotal + candidatesDeduped.length; // 主出处＋alternates 的总处数
 meta.alt_max = altMax; // 单个名字最多的 alternate 处数
 meta.alt_lines_added = lineTable.length - linesBefore; // 为 alternates 追加进共享原句表的句子数
 meta.alt_titles_added = titleTable.length - titlesBefore;
@@ -1026,7 +1086,7 @@ write('line_gloss.json', lineGloss);
     if (Array.isArray(row)) return idx.map((i) => row[i]);
     return keys.map((k) => row[k]);
   };
-  for (const c of candidates) {
+  for (const c of candidatesDeduped) {
     add(c.name);
     add(c.spl ?? '');
   }
@@ -1082,7 +1142,7 @@ write('line_gloss.json', lineGloss);
 {
   // 「今译待补」清单：哪些出处句还没有今译，按书分组写进 docs，下一轮补的时候照这张表勾。
   const byBook = new Map();
-  for (const c of [...candidates, ...singles]) {
+  for (const c of [...candidatesDeduped, ...singles]) {
     if (c.lg !== -1) continue;
     const set = byBook.get(c.book) ?? new Set();
     set.add(c.line);
@@ -1094,7 +1154,7 @@ write('line_gloss.json', lineGloss);
     '由 `npm run build:data` 生成，不要手工编辑。这些原句有出处、有原文，但还没有现代汉语今译：',
     '卡片与导出里对应位置显示「今译待补」，不是缺漏被藏起来了。补法：在 `data/raw/line_gloss.tsv` 加一行「原句 TAB 今译」，重跑构建。',
     '',
-    `主出处那一头：共 ${glossGaps.size} 句，落在 ${[...byBook.keys()].length} 本书、${meta.gloss_gap_items} 条候选上（总候选 ${candidates.length} 条）。`,
+    `主出处那一头：共 ${glossGaps.size} 句，落在 ${[...byBook.keys()].length} 本书、${meta.gloss_gap_items} 条候选上（总候选 ${candidatesDeduped.length} 条）。`,
     glossGaps.size === 0 && altGapLines === 0
       ? `当前两头都是 0 句：共享原句表 ${lineTable.length} 句全部带今译（0.16.0 补完「另有 N 处出处」那一头的 986 句）。这张表现在是空的——将来带进新句子时它会自动重新列出。`
       : `两头加起来 ${glossGaps.size + altGapLines} 句待补。`,

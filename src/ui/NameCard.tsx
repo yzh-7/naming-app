@@ -459,12 +459,14 @@ export default function NameCard({
             <>
               <dt className="text-ink-3">同音</dt>
               <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>{peers.map((p) => p.name).join('、')}</span>
+                <span>{peers.map((p) => (p.real ? `${p.name}（真名）` : p.name)).join('、')}</span>
                 <span
                   className="text-meta text-ink-3"
-                  title={`同音写法出自《${BOOK_LABEL[r.book]}》等条目：${peers.map((p) => `${p.name}《${BOOK_LABEL[p.book]}·${p.title}》`).join('、')}`}
+                  title={`同音写法出自：${peers
+                    .map((p) => (p.real ? `${p.name}（真实人名档）` : `${p.name}《${BOOK_LABEL[p.book]}·${p.title}》`))
+                    .join('、')}`}
                 >
-                  去声调同音，按常用读音
+                  去声调同音，按常用读音{peers.some((p) => p.real) ? '；「真名」出自语料' : ''}
                 </span>
                 {onSameSound && (
                   <button onClick={onSameSound} className="btn btn-quiet text-meta">

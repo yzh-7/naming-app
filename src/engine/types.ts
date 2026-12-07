@@ -67,9 +67,17 @@ export type Homophone = { py: string; w: string }[];
 export type Gender = 'any' | 'f' | 'm' | 'n';
 export type GenderSide = 'f' | 'm' | 'n';
 // strong＝名字每个字都指向同一侧；weak＝只有一个字命中、其余字在两表之外（旧实现就是靠这种一票定性的）
+// basis＝这一档是怎么定出来的（结构化证据，打分层读它）；why 只给人看，禁止再拿文案前缀做判定
+export type GenderBasis =
+  | 'both-tables' // 两表都有字：中性档的正证
+  | 'unilateral' // 单侧字表命中（strong 与否另看 strong）
+  | 'corpus-side' // 字表无信号，按真实姓名语料的标注归入偏男/偏女
+  | 'corpus-neutral' // 字表无信号，真实语料里男女都用
+  | 'no-signal'; // 字表与语料都没有信号
 export type GenderTag = {
   side: GenderSide;
   strong: boolean;
+  basis: GenderBasis;
   why: string;
   // 两条证据打架时写在这里（性别风格字表说的与真实姓名语料标的不同）：不改变归属，只如实说明
   conflict?: string;

@@ -136,7 +136,8 @@ const floorGate = (label, actual, seed) =>
     gap2: 149,
     gap3: 97,
     redup: 30,
-    per_book: { shijing: 58, chuci: 112, lunyu: 26, shuimo: 34, song300: 199, daofa: 34 },
+    // daofa 32：同音去重（0.23.0）删 199 条同音名，道法侧掉了 7 条（天心/天志/天清/心渊/栋宇/清天/金君）——下限随去重后的池钉在 32
+    per_book: { shijing: 58, chuci: 112, lunyu: 26, shuimo: 34, song300: 199, daofa: 32 },
   };
   floorGate('Pool-B', meta.pool_B, seedPool.pool_B);
   for (const g of ['gap1', 'gap2', 'gap3']) floorGate(`间隔分布 ${g}`, meta.by_gap[g], seedPool[g]);
@@ -177,10 +178,10 @@ ok(segs === 23133 && chs === 101805, `取词段 23,133 / 101,805 字（实际 ${
 // 加书只该新增、不该删老名字；出处改判只允许间隔严格变小，且必须逐条钉死、不许悄悄发生。
 {
   const nonDf = cand.filter((c) => c.book !== 'daofa');
-  const tq = cand.find((c) => c.name === '天清');
+  const ys = cand.find((c) => c.name === '依山');
   ok(
-    nonDf.length >= 429 && tq?.book === 'daofa' && tq?.gap === 1 && tq?.title === '清静经',
-    `加书不动老池：非道法侧 ${nonDf.length} 条（种子版基线 429＝原 430 减唯一改判 天清→清静经 gap 3→1），天清实际挂 ${tq?.book}·${tq?.title} gap ${tq?.gap}`,
+    nonDf.length >= 429 && ys?.book === 'yuefu' && ys?.gap === 2 && ys?.title === '琅琊王歌辞',
+    `加书不动老池：非道法侧 ${nonDf.length} 条（种子版基线 429＝原 430 减唯一改判 天清→清静经 gap 3→1；同音去重后天清已出池，改判事实改钉在 依山 上），依山实际挂 ${ys?.book}·${ys?.title} gap ${ys?.gap}`,
   );
   ok(
     meta.units_by_book.daofa.segs === 68 && meta.units_by_book.daofa.chars === 321,
@@ -223,7 +224,7 @@ expect('可勇', 'lunyu', '先进篇', '可使有勇', 0, 3);
 expect('玄德', 'daofa', '第六十五章', '是谓玄德', 2, 1);
 expect('东华', 'daofa', '清静经', '吾昔受之于东华帝君', 5, 1);
 expect('天健', 'daofa', '乾·象', '天行健', 0, 2);
-expect('心渊', 'daofa', '第八章', '心善渊', 0, 2);
+expect('清静', 'daofa', '第四十五章', '清静为天下正', 0, 1);
 for (const a of expectLater) expect(...a);
 // 道法是「逐条收录」的 curated 语料：下面这些配对只有整本 vendoring 才会出现。它们不在池＝语料没被换成 scraped 全本。
 for (const w of [
@@ -405,6 +406,8 @@ console.log('4b) 出处今译：按书数覆盖率，缺今译必须是 lg=-1 �
     glossMismatch.slice(0, 3).join(' | '),
   );
   const unused = [...rawGloss.keys()].filter((src) => !byLine.has(src) && !altSentences.has(src));
+  // 同音去重（0.23.0）会把被删名字的主/别处原句从产物摘掉，line_gloss.tsv 对应行要一并剪掉（构建期 throw 会列出闲置行），
+  // 所以这里仍然要 100% 干净：写了译文的句子必须真被某条出处用到（主出处或别处出处）。
   ok(
     unused.length === 0,
     `raw 今译没有闲置条目（闲置 ${unused.length} 条：写了译文的句子必须真被某条出处用到，主出处或别处出处都算）`,
@@ -927,12 +930,12 @@ console.log('4h) 多出处 alternates：每个双名的全部可核对出处由 
   const contiguous = (set, total) =>
     set.size <= total && [...set].every((i) => i >= 0 && i < set.size) && set.size === new Set([...set]).size;
   ok(
-    contiguous(mainLines, SRC.lines.length) && mainLines.size >= 1221,
-    `主出处用的原句表是 0..${mainLines.size - 1} 连续一段（${mainLines.size} 条，种子版基线 1,221；为 alternates 追加的 ${SRC.lines.length - mainLines.size} 条排在它之后，下标不位移）`,
+    contiguous(mainLines, SRC.lines.length) && mainLines.size >= 1099,
+    `主出处用的原句表是 0..${mainLines.size - 1} 连续一段（${mainLines.size} 条，同音去重后基线 1,099；为 alternates 追加的 ${SRC.lines.length - mainLines.size} 条排在它之后，下标不位移）`,
   );
   ok(
-    contiguous(mainTitles, SRC.titles.length) && mainTitles.size >= 545,
-    `主出处用的篇名表是 0..${mainTitles.size - 1} 连续一段（${mainTitles.size} 篇，种子版基线 545；为 alternates 追加的 ${SRC.titles.length - mainTitles.size} 篇排在它之后）`,
+    contiguous(mainTitles, SRC.titles.length) && mainTitles.size >= 518,
+    `主出处用的篇名表是 0..${mainTitles.size - 1} 连续一段（${mainTitles.size} 篇，同音去重后基线 518；为 alternates 追加的 ${SRC.titles.length - mainTitles.size} 篇排在它之后）`,
   );
   ok(
     meta.alt_lines_added === SRC.lines.length - mainLines.size &&
@@ -1146,6 +1149,68 @@ console.log('4k) 今译质量口径（0.21.0 第二轮通读立下的四条，�
   );
   const glossChars = rows.reduce((n, [, g]) => n + [...g].length, 0);
   console.log('  INFO 今译合计字数', glossChars, '平均', (glossChars / rows.length).toFixed(1), '字／行');
+}
+
+console.log('4l) 文档对账：文档里报「当前值」的数字必须与 meta 一致（数得出来，不许悄悄漂移）');
+{
+  // 每条：文档里的特征句 → 句中的数字 → 对账的 meta 字段。
+  // 文档改了措辞导致特征句找不到也判红——门禁要跟文档一起调，不许静默放行。
+  const checks = [
+    {
+      file: 'data/raw/LICENSES.md',
+      re: /^\|\s*`line_gloss\.tsv`.*?(\d[\d,]*)\s*行/m,
+      meta: 'line_gloss',
+      what: 'LICENSES.md 里 line_gloss.tsv 那一行的行数',
+    },
+    {
+      file: 'README.md',
+      re: /经上述口径得到的候选池：双名 (\d[\d,]*) 条/,
+      meta: 'pool_B',
+      what: 'README 概述里的双名候选池条数',
+    },
+    {
+      file: 'README.md',
+      re: /单字名 (\d+) 个/,
+      meta: 'singles',
+      what: 'README 概述里的单字名个数',
+    },
+    {
+      file: 'README.md',
+      re: /名用字白名单 (\d+) 字/,
+      meta: 'L0_size',
+      what: 'README 里的名用字白名单字数',
+    },
+    {
+      file: 'README.md',
+      re: /出处今译进包 (\d[\d,]*) 句/,
+      meta: 'line_gloss',
+      what: 'README 里进包今译的句数',
+    },
+    {
+      file: 'README.md',
+      re: /真实人名档 (\d[\d,]*) 个双字名/,
+      meta: 'real_tier',
+      what: 'README 里的真实人名档条数',
+    },
+    {
+      file: 'README.md',
+      re: /典籍成词层 (\d+) 条/,
+      meta: 'pool_word',
+      what: 'README 里的成词层条数',
+    },
+  ];
+  const textCache = new Map();
+  for (const c of checks) {
+    if (!textCache.has(c.file)) textCache.set(c.file, fs.readFileSync(c.file, 'utf8'));
+    const m = textCache.get(c.file).match(c.re);
+    if (!m) {
+      fails++;
+      console.log('  FAIL', `${c.what}——特征句没找到；文档改过措辞的话，请同步调整 4l 的正则`);
+      continue;
+    }
+    const got = Number(m[1].replace(/,/g, ''));
+    ok(got === meta[c.meta], `${c.what} ${m[1]} ＝ meta.${c.meta}`, `文档 ${m[1]} vs 当前 ${meta[c.meta]}`);
+  }
 }
 
 console.log('5) 性别风格：字表未漂移 + 强弱两级 + 真筛选不变量');

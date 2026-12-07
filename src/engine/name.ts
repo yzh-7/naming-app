@@ -12,7 +12,19 @@ import {
   RISK_HIGH,
   SINGLES,
 } from './data';
-import type { Book, CorpusBook, Delta, GenderSide, GenderTag, Named, Opts, PoolItem, Result, SortKey } from './types';
+import type {
+  Book,
+  CorpusBook,
+  Delta,
+  GenderSide,
+  GenderTag,
+  Named,
+  Opts,
+  PoolItem,
+  RealItem,
+  Result,
+  SortKey,
+} from './types';
 import { toSimplified } from './simplified';
 import { bookOrdinal, cleanSurname } from './types';
 
@@ -248,7 +260,12 @@ export function genderOf(name: string, real?: { n?: number; side?: 'm' | 'f' | '
   const none = chars.filter((c) => !GENDER_FEMALE.has(c) && !GENDER_MALE.has(c));
   const label: Record<Exclude<GenderSide, 'n'>, string> = { f: '偏女', m: '偏男' };
   if (fem.length && male.length) {
-    return { side: 'n', strong: false, why: `两表都有字（女：${fem.join('')}／男：${male.join('')}），不定性` };
+    return {
+      side: 'n',
+      strong: false,
+      basis: 'both-tables',
+      why: `两表都有字（女：${fem.join('')}／男：${male.join('')}），不定性`,
+    };
   }
   const side: GenderSide = fem.length ? 'f' : male.length ? 'm' : 'n';
   // 字表完全没有信号时，让真实姓名语料的标注顶上：这比「两个字都不在表里就一律中性」有依据得多
@@ -257,15 +274,21 @@ export function genderOf(name: string, real?: { n?: number; side?: 'm' | 'f' | '
       return {
         side: real.side,
         strong: false,
+        basis: 'corpus-side',
         why: `用字不在性别风格字表内，按真实姓名语料归入${real.side === 'f' ? '偏女' : '偏男'}（${real.n ?? 0} 人用过）`,
       };
     if (real?.side === 'n')
-      return { side: 'n', strong: false, why: `真实语料里男女都用（${real.n ?? 0} 人用过），用字也不在性别字表内` };
-    return { side: 'n', strong: false, why: '用字不在性别风格字表内' };
+      return {
+        side: 'n',
+        strong: false,
+        basis: 'corpus-neutral',
+        why: `真实语料里男女都用（${real.n ?? 0} 人用过），用字也不在性别字表内`,
+      };
+    return { side: 'n', strong: false, basis: 'no-signal', why: '用字不在性别风格字表内' };
   }
   const hit = side === 'f' ? fem : male;
   const strong = none.length === 0;
-  const basis = `${label[side]}：${hit.join('')}（${side === 'f' ? '女' : '男'}表字）`;
+  const basisText = `${label[side]}：${hit.join('')}（${side === 'f' ? '女' : '男'}表字）`;
   const conflict =
     (real?.side === 'm' || real?.side === 'f') && real.side !== side
       ? `性别风格字表判${label[side]}，真实姓名语料里 ${real.n ?? 0} 人却把它标成${label[real.side]}`
@@ -273,7 +296,8 @@ export function genderOf(name: string, real?: { n?: number; side?: 'm' | 'f' | '
   return {
     side,
     strong,
-    why: strong ? basis : `${basis} · 其余 ${none.join('')} 无性别信号`,
+    basis: 'unilateral',
+    why: strong ? basisText : `${basisText} · 其余 ${none.join('')} 无性别信号`,
     ...(conflict ? { conflict } : {}),
   };
 }
@@ -296,7 +320,8 @@ export function scoreItem(
   const gender = genderOf(it.name, { n: it.rn, side: it.rs });
   // 加分口径与三档一致：偏男/偏女 命中看强弱（每字同侧 +4，靠一个字 +2）；
   // 中性命中时，「两表都有字」是中性档的正证给 +3，「无性别信号」只是没有证据，不加分。
-  const bonus = gender.side === 'n' ? (gender.why.startsWith('两表') ? 3 : 0) : gender.strong ? 4 : 2;
+  // 判定读 basis（结构化证据），不解析 why 文案——改文案不会悄悄改分数。
+  const bonus = gender.side === 'n' ? (gender.basis === 'both-tables' ? 3 : 0) : gender.strong ? 4 : 2;
   const label = gender.side === 'n' ? '中性匹配' : gender.strong ? '性别风格强匹配' : '性别风格疑似匹配';
   const genderDelta: Delta[] =
     opts.gender !== 'any' && gender.side === opts.gender ? [{ rule: `${label} · ${gender.why}`, delta: bonus }] : [];
@@ -591,18 +616,32 @@ export function titlesForBooks(on: Partial<Record<string, boolean>>): string[] {
 // 设了禁用字、性别或典籍之后点这个按钮，实际条数会比按钮上写的少。
 export const titleKey = (it: { book: Book; title: string }) => `${it.book}\u0000${it.title}`;
 
-// 同音异形：读音（去声调）相同、写法不同的池内名字。多音字取常用读音，所以这一行标「按常用读音」
-export type Peer = { id: string; name: string; book: Book; title: string };
-let peerIndex: Map<string, PoolItem[]> | null = null;
-function peersIndex(): Map<string, PoolItem[]> {
+// 同音异形：读音（去声调）相同、写法不同的池内名字。多音字取常用读音，所以这一行标「按常用读音」。
+// 0.23.0 同音去重之后，典籍候选池里同音只剩一条，同音栏靠真实人名档（REAL_ITEMS）补：
+// 索引按拼音把两档分开建，界面分层列——典籍层先、人名层后。
+export type Peer = { id: string; name: string; book: Book; title: string; real?: boolean };
+let peerIndex: Map<string, { corpus: PoolItem[]; real: RealItem[] }> | null = null;
+function peersIndex(): Map<string, { corpus: PoolItem[]; real: RealItem[] }> {
   if (!peerIndex) {
-    const m = new Map<string, PoolItem[]>();
+    const m = new Map<string, { corpus: PoolItem[]; real: RealItem[] }>();
+    const cell = (py: string) => {
+      let c = m.get(py);
+      if (!c) {
+        c = { corpus: [], real: [] };
+        m.set(py, c);
+      }
+      return c;
+    };
     for (const it of POOL) {
       const py = namePinyin(it.name);
       if (!py) continue;
-      const list = m.get(py);
-      if (list) list.push(it);
-      else m.set(py, [it]);
+      cell(py).corpus.push(it);
+    }
+    // 人名档也进索引：去重把典籍层的同音并掉之后，这一头才是「同音写法」的来源
+    for (const it of REAL_ITEMS) {
+      const py = namePinyin(it.name);
+      if (!py) continue;
+      cell(py).real.push(it);
     }
     peerIndex = m;
   }
@@ -613,11 +652,20 @@ export function sameSoundPeers(name: string, limit = 6): Peer[] {
   if (!py) return [];
   const seen = new Set<string>([name]);
   const out: Peer[] = [];
-  for (const it of peersIndex().get(py) ?? []) {
-    if (seen.has(it.name)) continue;
-    seen.add(it.name);
-    out.push({ id: it.id, name: it.name, book: it.book, title: it.title });
-    if (out.length >= limit) break;
+  const cell = peersIndex().get(py);
+  if (cell) {
+    for (const it of cell.corpus) {
+      if (seen.has(it.name)) continue;
+      seen.add(it.name);
+      out.push({ id: it.id, name: it.name, book: it.book, title: it.title });
+      if (out.length >= limit) return out;
+    }
+    for (const it of cell.real) {
+      if (seen.has(it.name)) continue;
+      seen.add(it.name);
+      out.push({ id: it.id, name: it.name, book: it.book, title: it.title, real: true });
+      if (out.length >= limit) return out;
+    }
   }
   return out;
 }

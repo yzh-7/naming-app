@@ -266,7 +266,12 @@ describe('App 集成冒烟', () => {
     expect(screen.getByRole('button', { name: '不限篇名' })).toBeInTheDocument();
     const cards = screen.getAllByRole('article');
     expect(cards.length).toBeGreaterThan(0);
-    for (const c of cards) expect(c.textContent, '篇名筛选后不该留下别的篇').toContain(`·${want}》`);
+    for (const c of cards) {
+      // 主出处块的「书·篇」段必带篇名：篇名后接 》（无作者）或 ·（有作者，如《楚辞·涉江·屈原》）。
+      // 旧断言写死 `·${want}》`，只认无作者形态——同音去重后卡片排序变了，带作者的篇就漏匹配
+      const main = c.querySelector('[data-block="source"]')?.textContent ?? '';
+      expect(main, '篇名筛选后主出处就该这一篇').toMatch(new RegExp(`·${want}[》·]`));
+    }
   });
 
   it('卡片上的「按拼音看」把这张卡的拼音写进搜索框并清掉篇名', () => {

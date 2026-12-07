@@ -6,8 +6,16 @@ import { hasTraditional, toSimplified, traditionalRewrites } from './simplified'
 // 表的口径写在这里而不是只写在文档里：这几条红了，说明表被手改过或语料与表脱节了
 describe('繁简输入归一表（0.20.0）', () => {
   it('产物里的对数与 meta 记的一致，且两侧长度成对', () => {
-    expect(META.t2s_pairs, 'meta 里的对数是构建时数的，界面这边再数一遍').toBe(1122);
-    expect(META.t2s_targets).toBe(1031);
+    // 对数不写死：0.23.0 同音去重缩池后剪掉 19 行孤儿对照（1122 → 1103），
+    // 表跟着语料走；这里只核「产物与 meta 互算一致」与两侧成对
+    expect(META.t2s_pairs, 'meta 里的对数是构建时数的，界面这边再数一遍').toBe(pairs.length / 2);
+    const targets = new Set<string>();
+    for (let i = 1; i < pairs.length; i += 2) {
+      const t = pairs[i];
+      if (t !== undefined) targets.add(t);
+    }
+    expect(META.t2s_targets).toBe(targets.size);
+    expect(pairs.length).toBeGreaterThan(1000);
   });
 
   it('表里没有一行是多余的：简体侧全部落在可匹配字符集里（0.20.0 的取表口径）', () => {

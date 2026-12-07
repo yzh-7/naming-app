@@ -53,7 +53,7 @@ const fake = (over: Partial<Result>): Result =>
     total: 31,
     deltas: [],
     flags: [],
-    gender: { side: 'n', strong: false, why: '' },
+    gender: { side: 'n', strong: false, basis: 'no-signal', why: '' },
     ...over,
   }) as Result;
 
