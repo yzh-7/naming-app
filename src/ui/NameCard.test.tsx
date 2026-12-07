@@ -136,7 +136,7 @@ describe('NameCard 组件', () => {
 // 警示分区需要两类旗标：同形（弱警示）与其他（醒目警示）。按数据挑，不写死条目名。
 const scoredAll = POOL.map((x) => scoreItem('苏', x, opts, 0));
 const shadowR = scoredAll.find((x) => x.flags.some((f) => f.startsWith('同形')));
-const loudR = scoredAll.find((x) => x.flags.some((f) => !f.startsWith('同形')));
+const loudR = scoredAll.find((x) => x.flags.some((f) => !f.startsWith('同形') && !f.startsWith('字序反转')));
 // 出处窗口需要一个长句：命中处既不贴着句首也不贴着句尾
 const longR = scoredAll.find((x) => {
   const at = x.line.indexOf(x.seg);
@@ -202,10 +202,21 @@ describe('NameCard 警示分区', () => {
 
   it('拗口、生僻这类旗标走醒目警示', () => {
     expect(loudR ?? null).not.toBeNull();
-    const flag = (loudR!.flags.find((f) => !f.startsWith('同形')) ?? '').trim();
+    const flag = (loudR!.flags.find((f) => !f.startsWith('同形') && !f.startsWith('字序反转')) ?? '').trim();
     render(<NameCard r={loudR!} fav={false} blocked={false} onFav={() => {}} onBlock={() => {}} />);
     const chip = screen.getByText(flag);
     expect(chip.className).toContain('chip-danger');
+  });
+
+  it('字序反转提示走中性 chip，不跟警示色混', () => {
+    const rev = scoredAll.find((x) => x.flags.some((f) => f.startsWith('字序反转')));
+    expect(rev ?? null, '池里应有字序反转对').not.toBeNull();
+    const flag = rev!.flags.find((f) => f.startsWith('字序反转'))!;
+    render(<NameCard r={rev!} fav={false} blocked={false} onFav={() => {}} onBlock={() => {}} />);
+    const chip = screen.getByText(flag);
+    expect(chip.className).toContain('chip ');
+    expect(chip.className).not.toContain('chip-danger');
+    expect(chip.className).not.toContain('chip-warn');
   });
 
   it('没有旗标时整块警示不出现，不给干净名字叠警示色', () => {

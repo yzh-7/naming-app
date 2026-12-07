@@ -370,6 +370,38 @@ describe('打分', () => {
     expect(hit('叠韵')).toBe(true);
     expect(hit('谐音')).toBe(true);
   });
+  it('名字本身（不含姓）的连读谐音会单独判到：2 音节名字撞全拼黑名单', () => {
+    // 连读检查只看 姓+名 整串（3+ 音节），2 音节 HOMO_FULL 词（meizi→妹子 等）在有姓时永远撞不上。
+    // 这里固定一个姓，统计池子里有多少条名字被「名字连读谐音」判到，证明这条新规则在真实池上生效。
+    const flagged = POOL.filter((it) =>
+      scoreItem('苏', it, opts(), 0).deltas.some((d) => d.rule.includes('名字连读谐音')),
+    );
+    expect(flagged.length, '至少一条名字的名字连读音应撞进全拼黑名单').toBeGreaterThan(0);
+    // 命中的每条 delta 都应是 -20（与整串连读谐音同档），且带同名 flags
+    for (const it of flagged.slice(0, 3)) {
+      const r = scoreItem('苏', it, opts(), 0);
+      const d = r.deltas.find((x) => x.rule.includes('名字连读谐音'));
+      expect(d?.delta).toBe(-20);
+      expect(r.flags.some((f) => f.startsWith('谐音：'))).toBe(true);
+    }
+  });
+  it('字序反转对（AB/BA 都在池）挂中性质提示，且不扣分', () => {
+    // 池里 239 对反转（如 东可/可东），读音不同但似曾相识；这条提示只挂 flag 不动分。
+    const rev = POOL.filter((it) => {
+      const r = [...it.name].reverse().join('');
+      return r !== it.name && POOL.some((o) => o.name === r);
+    });
+    expect(rev.length, '池里应有字序反转对').toBeGreaterThan(0);
+    for (const it of rev.slice(0, 3)) {
+      const r = scoreItem('苏', it, opts(), 0);
+      const f = r.flags.find((x) => x.startsWith('字序反转'));
+      expect(f, `${it.name} 应挂字序反转提示`).toBeTruthy();
+      expect(
+        r.deltas.some((d) => d.rule.includes('字序反转')),
+        '反转不扣分',
+      ).toBe(false);
+    }
+  });
 });
 
 describe('姓字查不到读音：音韵规则整体失效必须可见', () => {
@@ -944,18 +976,14 @@ describe('真实用名证据（120 万条真实姓名语料）', () => {
       '补档后三档之和必须仍等于全池',
     ).toBe(POOL.length);
   });
-  it('真实用名加分分两档，次数少的只说明不加分，没记录的一分不扣', () => {
+  it('真实用名只挂说明不动分：有记录一律 delta 0（不再给热门名加分），没记录不出现', () => {
     const many = one(
       POOL.filter((it) => (it.rn ?? 0) >= 50),
       '池内应有语料里多人用过的名字',
     );
-    const mid = one(
-      POOL.filter((it) => (it.rn ?? 0) >= 10 && (it.rn ?? 0) < 50),
-      '池内应有语料里十来个人用过的名字',
-    );
     const few = one(
-      POOL.filter((it) => (it.rn ?? 0) >= 2 && (it.rn ?? 0) < 10),
-      '池内应有语料里只有几次记录的名字',
+      POOL.filter((it) => (it.rn ?? 0) >= 2 && (it.rn ?? 0) < 50),
+      '池内应有语料里十来个人用过的名字',
     );
     const none = one(
       POOL.filter((it) => !it.rn),
@@ -963,11 +991,10 @@ describe('真实用名证据（120 万条真实姓名语料）', () => {
     );
     const d = (it: (typeof POOL)[number]) =>
       scoreItem('袁', it, opts({ wordOnly: false }), 0).deltas.find((x) => x.rule.startsWith('真实用名'));
-    expect(d(many)?.delta).toBe(4);
-    expect(d(mid)?.delta).toBe(2);
-    expect(d(few)?.delta).toBe(0);
-    expect(d(few)?.rule).toContain('次数少');
-    expect(d(none), '没记录不该出现扣分项').toBeUndefined();
+    expect(d(many)?.delta, '热门名不再加分').toBe(0);
+    expect(d(many)?.rule).toContain('只说明，不加分');
+    expect(d(few)?.delta, '中档同样中性').toBe(0);
+    expect(d(none), '没记录不出现').toBeUndefined();
   });
   it('两条证据不一致时记在 conflict 里，名字归属跟着性别风格字表不动', () => {
     const it = one(

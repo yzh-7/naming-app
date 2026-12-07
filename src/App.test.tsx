@@ -393,17 +393,19 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
       within(screen.getByRole('heading', { level: 3, name: full }).closest('article')!).getByRole('button', {
         name: '收藏',
       });
-    // 这三条（苏昊天 / 苏白云 / 苏飞雪）在当前语料里：笔画 12・9・14，常见度 7,520・16,410・8,773——
+    // 这三条（苏明月 / 苏霜雪 / 苏远山）在当前语料里：笔画 12・28・10，常见度 28,649・8,773・4,947——
     // 两把尺子给出的顺序不一样，下面的比对才有东西可咬。前提全部显式断言，语料一变就先红在这里。
+    // 苏明月 在第一屏，苏霜雪 / 苏远山 在换一批之后那一屏（batch 1）。
+    // 收藏顺序（新→旧）= 苏远山、苏霜雪、苏明月，笔画 10・28・12 是乱序；常见度递减是苏明月打头，与收藏顺序不同。
     const firstScreen = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent!);
-    expect(firstScreen, '用例前提：苏昊天 应当在第一屏').toContain('苏昊天');
-    fireEvent.click(favOf('苏昊天'));
+    expect(firstScreen, '用例前提：苏明月 应当在第一屏').toContain('苏明月');
+    fireEvent.click(favOf('苏明月'));
     fireEvent.click(screen.getByRole('button', { name: /^换一批/ }));
     const second = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent!);
-    expect(second, '用例前提：苏白云 应当在换一批之后的那一屏').toContain('苏白云');
-    expect(second, '用例前提：苏飞雪 应当在换一批之后的那一屏').toContain('苏飞雪');
-    fireEvent.click(favOf('苏白云'));
-    fireEvent.click(favOf('苏飞雪'));
+    expect(second, '用例前提：苏霜雪 应当在换一批之后的那一屏').toContain('苏霜雪');
+    expect(second, '用例前提：苏远山 应当在换一批之后的那一屏').toContain('苏远山');
+    fireEvent.click(favOf('苏霜雪'));
+    fireEvent.click(favOf('苏远山'));
     fireEvent.click(screen.getByRole('link', { name: /收藏 3/ }));
 
     const select = screen.getByLabelText('收藏排序') as HTMLSelectElement;
@@ -451,8 +453,8 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
       within(screen.getByRole('heading', { level: 3, name: full }).closest('article')!).getByRole('button', {
         name: '收藏',
       });
-    // 当前口径下这三条：苏水清 53、苏松柏 53（同分的那两条）、苏雨雪 52（低分的那条），都在这一屏里。
-    const want = ['苏水清', '苏松柏', '苏雨雪'];
+    // 当前口径下这三条：苏采薇 59、苏白露 59（同分的那两条）、苏淇水 58（低分的那条），都在第一屏里。
+    const want = ['苏采薇', '苏白露', '苏淇水'];
     for (const n of want) expect(batch, `用例前提：${n} 应当在这一屏里`).toContain(n);
     // 收藏的先后顺序很要紧：默认档就是收藏记录的顺序（新收藏的在前），低分的那条最后收藏、
     // 才会正好落在队首，被分数档挪到队尾。
@@ -469,8 +471,8 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
     const scoreOf = new Map(names.map((n, i) => [n, scores[i]]));
     expect(
       want.map((n) => scoreOf.get(n)),
-      '用例前提：这三条在当前口径下的分数是 53・53・52（两条同分＋一条低分）。口径一变就先红在这里，别改断言',
-    ).toEqual([53, 53, 52]);
+      '用例前提：这三条在当前口径下的分数是 59・59・58（两条同分＋一条低分）。口径一变就先红在这里，别改断言',
+    ).toEqual([59, 59, 58]);
     expect(new Set(scores).size, '这三条不能全都同分，否则「按分数排」没有可排的东西').toBeGreaterThan(1);
     const dup = scores.find((s, i) => scores.indexOf(s) !== i);
     expect(dup, '这三条里应当有两条同分，否则「同分不换位」没有可断言的对象').toBeDefined();

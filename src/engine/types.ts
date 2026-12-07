@@ -83,7 +83,7 @@ export type GenderTag = {
   conflict?: string;
 };
 
-export type SortKey = 'score' | 'strokes' | 'popular' | 'book';
+export type SortKey = 'score' | 'strokes' | 'popular' | 'unique' | 'book';
 
 // 汉字判定：用 Unicode 的 Script=Han，不只 U+4E00–9FFF 那一段。
 // 只写 [一-鿿] 的话，扩展 A 区（U+3400–4DBF）、兼容表意区（U+F900–FAFF）与扩展 B 以上的字
@@ -127,6 +127,8 @@ export type Opts = {
   strokeMax: number; // 0 = 不限
   noMonotone: boolean; // 排除「两字同结构」的名字
   popFloor: number; // 0 = 不限；每字用字频次须 ≥ 此值（排除冷僻）
+  // 用字常见度上限（可选，缺省 0=不限）：popCeil=v 时排除 maxGn≥v 的名字（筛太常见）
+  popCeil?: number;
   // 指定用字：结果必须含这个字（双名可按位置限定）；''＝不限
   mustChar: string;
   mustPos: MustPos;
@@ -143,6 +145,13 @@ export const POP_FLOORS: { v: number; label: string }[] = [
   { v: 100, label: '排除冷僻' },
   { v: 500, label: '至少一般' },
   { v: 2000, label: '至少常见' },
+];
+
+// 用字常见度上限的可选档（筛「太常见」的反向门槛）：popCeil=v 时排除 maxGn≥v 的名字
+export const POP_CEILS: { v: number; label: string }[] = [
+  { v: 0, label: '不限' },
+  { v: 500, label: '排除一般以上' },
+  { v: 2000, label: '排除常见' },
 ];
 
 export const STROKE_MAXES: { v: number; label: string }[] = [

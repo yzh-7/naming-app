@@ -69,17 +69,17 @@ describe('Controls：输入与条件渲染', () => {
   });
 
   it('多音姓才显示读音选择，单音姓不显示', () => {
-    // 展开高级筛选后常驻 5 个 combobox（每批条数、排序、篇名、整名笔画、用字常见度；带 list 的输入框也是 combobox）；
+    // 展开高级筛选后常驻 6 个 combobox（每批条数、排序、篇名、整名笔画、用字常见度下限、用字常见度上限；带 list 的输入框也是 combobox）；
     // 多音姓（曾 céng/zēng）再多一个读音下拉
     const { unmount } = render(<Harness initialSurname="曾" />);
     openAdvanced();
-    expect(screen.getAllByRole('combobox')).toHaveLength(6);
+    expect(screen.getAllByRole('combobox')).toHaveLength(7);
     expect(screen.getByText('姓的读音（多音姓请选）')).toBeInTheDocument();
     unmount();
     // 单音姓（欧 ōu）不显示
     render(<Harness initialSurname="欧" />);
     openAdvanced();
-    expect(screen.getAllByRole('combobox')).toHaveLength(5);
+    expect(screen.getAllByRole('combobox')).toHaveLength(6);
     expect(screen.queryByText('姓的读音（多音姓请选）')).not.toBeInTheDocument();
   });
 

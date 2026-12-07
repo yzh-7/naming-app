@@ -7,6 +7,7 @@ import {
   BOOK_LABEL,
   BOOK_ORDER,
   MUST_POS_LABEL,
+  POP_CEILS,
   POP_FLOORS,
   SOURCE_LABEL,
   SOURCE_ORDER,
@@ -31,6 +32,7 @@ const SORTS: { v: SortKey; label: string }[] = [
   { v: 'score', label: '按分数' },
   { v: 'strokes', label: '笔画少→多' },
   { v: 'popular', label: '用字常见度' },
+  { v: 'unique', label: '独特度' },
   { v: 'book', label: '按出处' },
 ];
 
@@ -316,6 +318,21 @@ function AdvancedFilters({
                 className="field w-full sm:w-auto"
               >
                 {POP_FLOORS.map((p) => (
+                  <option key={p.v} value={p.v}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2">
+              <span className="lab shrink-0">常见度上限</span>
+              <select
+                value={String(opts.popCeil ?? 0)}
+                onChange={(e) => patch({ popCeil: Number(e.target.value) })}
+                aria-label="用字常见度上限"
+                className="field w-full sm:w-auto"
+              >
+                {POP_CEILS.map((p) => (
                   <option key={p.v} value={p.v}>
                     {p.label}
                   </option>

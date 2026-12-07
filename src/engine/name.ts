@@ -66,6 +66,10 @@ export const isKnownSurname = (surname: string) =>
 
 const MAX_COMBOS = 4096;
 
+// 字序反转提示：候选池里「AB / BA 都在」的对子（如 东可/可东）读音不同但似曾相识。
+// 建一张双名池名字集合，phonetics 里查名字的反转是否也在池，命中就挂一条中性质提示（不扣分）。
+const POOL_TWOSET = new Set(POOL.filter((p) => [...p.name].length === 2).map((p) => p.name));
+
 function allCombos(charsArr: string[]) {
   let acc: { syl: string; tone: number }[][] = [[]];
   for (const ch of charsArr) {
@@ -154,6 +158,25 @@ function phonetics(surname: string, name: string, surReading: number) {
     }
   }
 
+  // 名字本身（不含姓）的谐音：连读检查只看 姓+名 整串（3+ 音节），而 HOMO_FULL 里大量是 2 音节词
+  // （meizi→妹子、yifu→义父…）。有姓时整串是 3 音节，永远撞不上 2 音节词；空姓时整串恰好 2 音节但
+  // 界面又常不跑 plan。所以这里单独把「名字两字连读」拿去撞一遍全拼黑名单，有姓无姓都判得到。
+  if (nm.length === 2) {
+    const nmCombos = allCombos([...name]);
+    const nmFull = new Set(nmCombos.map((c) => c.map((x) => x.syl).join('')));
+    const nmHit = HOMO_FULL.find((h) => nmFull.has(h.py));
+    if (nmHit && !hitFull) {
+      deltas.push({ rule: `名字连读谐音「${nmHit.w}」`, delta: -20 });
+      flags.push(`谐音：${nmHit.w}`);
+    }
+  }
+
+  // 字序反转：名字两字倒过来也是候选池里的一条（读音不同，用户「似曾相识」）。中性质提示，不扣分。
+  if ([...name].length === 2) {
+    const rev = [...name].reverse().join('');
+    if (rev !== name && POOL_TWOSET.has(rev)) flags.push(`字序反转「${rev}」也在候选池`);
+  }
+
   if (name.length === 2 && RISK_HIGH.has(name)) deltas.push({ rule: `与高频现代词同形：${name}`, delta: -40 });
   else if (name.length === 2 && RISK_HIGH.has(surname + name))
     deltas.push({ rule: `连读与高频词同形：${surname}${name}`, delta: -40 });
@@ -238,11 +261,26 @@ export function popularity(name: string) {
 // 逐字用字频次的最小值：筛「不含冷僻字」要用最小值；展示流行度用的是最大值（lead）
 export const minGnOf = (name: string) => Math.min(...[...name].map((ch) => CHARS[ch]?.gn ?? 0));
 
+// 独特度分（0-100，越高越独特）：用字常见度 gn 反过来算稀有度。
+// rarityBase 看最高频字 maxGn（最常见的那个字仍罕见，整名才算不常见）；
+// rarityBonus 再看最低频字 minGn（两字都罕见比只有一个字罕见更独特）。
+// 缺数据的字按 gn=0（罕见）计，与 popScore 缺字归 0 的口径一致。
+export function uniqueness(name: string): number {
+  const gns = [...name].map((ch) => CHARS[ch]?.gn ?? 0);
+  if (gns.length === 0) return 0;
+  const maxGn = Math.max(0, ...gns);
+  const minGn = Math.min(0, ...gns);
+  const rarityBase = Math.max(0, (8000 - maxGn) / 8000);
+  const rarityBonus = Math.max(0, (2000 - minGn) / 2000) * 0.3;
+  return Math.round(Math.min(100, (rarityBase + rarityBonus) * 100));
+}
+
 // 字形/用字筛选：整名笔画上限、避开两字同结构、逐字用字频次下限。
 // 全部是可核对的事实（笔画/结构/真实用字频次），不掺五行命理；缺数据的字不过度判罚（结构未知时不算单调）
 function passesShape(name: string, opts: Opts) {
   if (opts.strokeMax > 0 && strokesOf(name) > opts.strokeMax) return false;
   if (opts.popFloor > 0 && minGnOf(name) < opts.popFloor) return false;
+  if ((opts.popCeil ?? 0) > 0 && popScore(name) >= (opts.popCeil ?? 0)) return false;
   if (opts.noMonotone && name.length > 1 && shapeTags(name).sameStructure) return false;
   return true;
 }
@@ -339,16 +377,16 @@ export function scoreItem(
     if (wordScore) wordDelta.push({ rule: `${wordScore > 0 ? '成词' : '未见成词依据'} · ${ev.why}`, delta: wordScore });
     if (ev.spl) wordDelta.push({ rule: `拆词 · 原句里相邻的「${ev.spl}」被剪开，只取了它两边的字`, delta: -10 });
   }
-  // 真实用名证据：真有人这么叫过是加分项，但没记录不等于不好，所以缺字段一分不扣
+  // 真实用名证据：只挂说明、不动分（0.23.0）。旧版给热门 realnames 加分（rn≥50 +4），
+  // 把越常见的名字推得越靠前，与独特度目标背道而驰；这里改成中性——有记录就挂一行说明（缺记录不扣），
+  // 但一律不加分，热门与冷门的真实用名在分数上不再有别。
   const usageDelta: Delta[] =
-    (it.rn ?? 0) >= 50
-      ? [{ rule: `真实用名 · 语料里 ${it.rn} 人用过`, delta: 4 }]
-      : (it.rn ?? 0) >= 10
-        ? [{ rule: `真实用名 · 语料里 ${it.rn} 人用过`, delta: 2 }]
-        : (it.rn ?? 0) >= 2
-          ? [{ rule: `真实用名 · 语料里 ${it.rn} 人用过（次数少，不加分）`, delta: 0 }]
-          : [];
-  const deltas = [...st, ...ph.deltas, ...genderDelta, ...wordDelta, ...usageDelta, ...riskDelta];
+    (it.rn ?? 0) >= 2 ? [{ rule: `真实用名 · 语料里 ${it.rn} 人用过（只说明，不加分）`, delta: 0 }] : [];
+  // 独特度加分（0.23.0）：越独特加得越多（0-10），与 famous +8 的高基数形成制衡，
+  // 让独特字名（穆穆/湛湛/采采…）在「按分数」排序里挤进前列。famous 仍占主导，这条不推翻它。
+  const uniq = uniqueness(it.name);
+  const uniqueDelta: Delta[] = uniq >= 10 ? [{ rule: `独特度 ${uniq}/100`, delta: Math.round(uniq / 10) }] : [];
+  const deltas = [...st, ...ph.deltas, ...genderDelta, ...wordDelta, ...usageDelta, ...uniqueDelta, ...riskDelta];
   return {
     ...it,
     full: surname + it.name,
@@ -732,6 +770,7 @@ const SORTERS: Record<SortKey, (a: Result, b: Result) => number> = {
   score: (a, b) => b.total - a.total || idCmp(a, b),
   strokes: (a, b) => strokesOf(a.name) - strokesOf(b.name) || b.total - a.total || idCmp(a, b),
   popular: (a, b) => popScore(b.name) - popScore(a.name) || b.total - a.total || idCmp(a, b),
+  unique: (a, b) => uniqueness(b.name) - uniqueness(a.name) || b.total - a.total || idCmp(a, b),
   book: (a, b) => bookOrdinal(a.book) - bookOrdinal(b.book) || b.total - a.total || idCmp(a, b),
 };
 

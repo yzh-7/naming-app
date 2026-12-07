@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { NAME_NOISE } from './name-noise.mjs';
+import { pinyin as pinyinOf } from 'pinyin-pro';
 
 const OUT = 'src/data';
 let fails = 0;
@@ -325,6 +326,34 @@ ok(
 );
 const dupSingles = singles.length - new Set(singles.map((s) => s.char)).size;
 ok(dupSingles === 0, `单名用字唯一（重复 ${dupSingles} 条）`);
+// 同音唯一断言（0.23.0）：exact-name 唯一只挡住「同字」，但用户感知「重复」的是同音不同字
+// （如 东亮/栋良/东良 一组）。dedupHomophone（build-data）已按首读音拼音分组只留 1 条，
+// 此断言独立复算堵住最大缺口——候选池内每个首读音只对应 1 个名字。
+// 拼音口径与 build-data.mjs namePinyin 一致（逐字首读、去声调音节）；多音字取第一读，
+// 放宽去重口径或引入同音新字时这里先红。
+// 注意：pinyin-pro 在 type:'string' 下把多条读音拼成一个空格串，必须先 split 再取 [0]，
+// 直接 [0] 会拿到音节首字母（'可' → 'k'），build-data 的 numbered 就是这么拆的。
+const firstSyl = (ch) =>
+  pinyinOf(ch, { toneType: 'num', type: 'string', multiple: true })
+    .split(/[,\s]+/)
+    .filter(Boolean)[0]
+    .replace(/\d+$/, '');
+const pyOf = (name) => [...name].map(firstSyl).join('');
+const byPy = new Map();
+for (const c of cand) {
+  const py = pyOf(c.name);
+  if (!byPy.has(py)) byPy.set(py, []);
+  byPy.get(py).push(c.name);
+}
+const dupPy = [...byPy.entries()].filter(([, names]) => names.length > 1);
+ok(
+  dupPy.length === 0,
+  `候选池同音唯一（重复 ${dupPy.length} 组：每组首读音对应 >1 个名字）`,
+  dupPy
+    .slice(0, 6)
+    .map(([py, names]) => `${py}=${names.join('/')}`)
+    .join(' '),
+);
 const sameShape = cand
   .filter((c) => c.risk)
   .map((c) => c.name)

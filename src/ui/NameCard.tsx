@@ -232,8 +232,9 @@ export default function NameCard({
     handOffFocus.current = false;
     moreRef.current?.querySelector('button')?.focus();
   });
-  const marked = r.flags.filter((f) => !f.startsWith('同形'));
+  const marked = r.flags.filter((f) => !f.startsWith('同形') && !f.startsWith('字序反转'));
   const shadow = r.flags.filter((f) => f.startsWith('同形'));
+  const rev = r.flags.filter((f) => f.startsWith('字序反转'));
   const g = r.gender;
   const rad = radicalTags(r.name);
   const gloss = useMemo(
@@ -486,7 +487,7 @@ export default function NameCard({
       )}
 
       {/* 第四层：只有需要提醒时才出现的警示 */}
-      {(marked.length > 0 || shadow.length > 0) && (
+      {(marked.length > 0 || shadow.length > 0 || rev.length > 0) && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {marked.map((f) => (
             <span key={f} className="chip chip-danger max-w-full whitespace-normal">
@@ -495,6 +496,11 @@ export default function NameCard({
           ))}
           {shadow.map((f) => (
             <span key={f} className="chip chip-warn max-w-full whitespace-normal">
+              {f}
+            </span>
+          ))}
+          {rev.map((f) => (
+            <span key={f} className="chip max-w-full whitespace-normal">
               {f}
             </span>
           ))}
