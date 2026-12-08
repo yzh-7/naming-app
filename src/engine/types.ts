@@ -85,9 +85,8 @@ export type GenderTag = {
 
 export type SortKey = 'score' | 'strokes' | 'popular' | 'unique' | 'book';
 
-// 汉字判定：用 Unicode 的 Script=Han，不只 U+4E00–9FFF 那一段。
-// 只写 [一-鿿] 的话，扩展 A 区（U+3400–4DBF）、兼容表意区（U+F900–FAFF）与扩展 B 以上的字
-// 会被静默丢掉——用户打进输入框看不见、筛选也不生效，看着像「设了但没用」。
+// 汉字判定：用 Unicode 的 Script=Han，不只 U+4E00–9FFF 那一段——按 [一-鿿] 匹配会把扩展 A 区（U+3400–4DBF）、
+// 兼容表意区（U+F900–FAFF）与扩展 B 以上的字静默丢掉，用户打进输入框看不见、筛选不生效，看着像「设了但没用」。
 // 语料侧 1,525 条双名与 217 个单名的用字全在 U+4E00–9FFF 内，所以这一步只影响用户输入侧。
 export const isHan = (c: string) => /\p{Script=Han}/u.test(c);
 

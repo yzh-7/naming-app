@@ -1,7 +1,5 @@
-// 收藏页（0.22.0 起从 App.tsx 拆出）：收藏列表的搜索／排序／分组／快速筛选／对比／导出。
-// 数据与「共享动作」都由 App 提供：fav／block 名单、候选池里回查并打过分的结果（favPairs）、
-// 收藏／拉黑／分享／复制的回调（撤销反馈仍归 App 管，因为要记录「这一步之前」的名单快照）。
-// 本页的视图状态（搜索词、排序档、当前分组、两个快速筛选、对比勾选）在 App 主体，切 tab 不丢。
+// 收藏页（0.22.0 起从 App.tsx 拆出）：收藏列表的搜索／排序／分组／快速筛选／对比／导出。数据与共享动作（名单、回查打分的 favPairs、收藏／拉黑／分享／复制回调）都由 App 提供，撤销反馈归 App（要记「这一步之前」的名单快照）。
+// 本页视图状态（搜索词、排序档、当前分组、两个快速筛选、对比勾选）在 App 主体，切 tab 不丢。
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { glossOf, lineGlossOf, namePinyin, popularity, popScore, shapeTags } from '../engine/name';
 import { BOOK_LABEL, type Opts, type Result } from '../engine/types';
@@ -108,7 +106,7 @@ export default function FavPage({
     let list = favPairs;
     if (favGroup) list = list.filter((p) => p.rec.group === favGroup);
     if (favFrom) list = list.filter((p) => (p.rec.from ?? 'none') === favFrom);
-    // 老记录没存性别档时按当前条目重算：性别档只由用字决定，与筛选无关，重算不会变来变去
+    // 老记录没存性别档时按当前条目重算（性别档只由用字决定，与筛选无关，不会变来变去）
     if (favGender) list = list.filter((p) => p.r.gender.side === favGender);
     if (q)
       list = list.filter(({ rec, r }) =>
@@ -131,7 +129,7 @@ export default function FavPage({
   };
 
   const doExportFavCsv = () => {
-    // 收藏的分组与备注存在 rec 上，不在候选条目里：导出时要显式带上，否则这两列会是空的
+    // 分组与备注存在 rec 上、不在候选条目里：导出要显式带上，否则这两列会是空的
     const rows = favView.map((p) => ({
       r: p.r,
       group: p.rec.group,
@@ -262,7 +260,7 @@ export default function FavPage({
           ))}
         </div>
       )}
-      {/* 组名的候选只写一份：原来每张卡各带一个同 id 的 datalist，那是重复 id */}
+      {/* 组名候选只写一份 datalist：原来每张卡各带一个同 id 的 datalist，那是重复 id */}
       <datalist id="fav-groups">
         {favGroups.map((g) => (
           <option key={g} value={g} />
@@ -341,9 +339,7 @@ export default function FavPage({
   );
 }
 
-// 卡底那一行原来同时摆着「对比」「分组」「备注」三样，备注输入被挤到 90px 宽。
-// 现在只留整行的备注 ＋ 一个「分组／对比」入口：分组输入与对比勾选都收在入口后面，
-// 一条功能不少——分组、按组筛、整组改名／解散、对比最多三条都在。
+// 卡底一行只留备注＋「分组/对比」入口：分组输入与对比勾都收在入口后；分组、按组筛、整组改名/解散、对比最多 3 条的功能都保留。
 function FavCardTools({
   rec,
   full,
@@ -363,8 +359,7 @@ function FavCardTools({
   const [override, setOverride] = useState<boolean | null>(null);
   const open = override ?? !narrow;
   const panel = `fav-tools-${rec.id}`;
-  // 备注与分组在失焦 / Enter / 卸载兜底时才写盘，且只提交真正改过的字段；
-  // 打字期间 DOM 归用户（IME 安全，与 CharField 同口径），存储不做逐键读改写。
+  // 备注/分组在失焦、Enter、卸载兜底时才写盘，且只提交改过的字段；打字期间 DOM 归用户（IME 安全，同 CharField 口径），不做逐键读改写
   const noteRef = useRef<HTMLInputElement>(null);
   const grpRef = useRef<HTMLInputElement>(null);
   // 提交闭包经 ref 保存最新值，避免卸载兜底读到陈旧闭包

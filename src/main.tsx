@@ -6,9 +6,7 @@ import './styles.css';
 // SW 注册与更新提示由 <App> 内的 usePwa 处理（便于展示「有新版本」与离线状态）
 const root = createRoot(document.getElementById('root')!);
 
-// App 连带数据模块（候选池、字表、释义，约 1.4 MB）走动态 import：
-// 数据文件坏了或离线缓存坏了时，静态 import 会在渲染前抛错，页面整个空白且没有任何说明；
-// 换成动态加载后至少能留下一句可操作的话和一个刷新按钮。
+// App 与数据模块（候选池/字表/释义）走动态 import：数据文件或缓存坏了时静态 import 会在渲染前抛错、页面整体空白无说明；动态加载至少能留下一句可操作的话加刷新按钮。
 async function boot() {
   try {
     const { default: App } = await import('./App');

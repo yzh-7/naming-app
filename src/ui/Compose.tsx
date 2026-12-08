@@ -114,8 +114,7 @@ export default function Compose({
     setQ('');
   };
 
-  // 随机组合的「换一批」以前每次从零开始抽，连着按几次就会看到同一个名字第二次出现。
-  // 现在按过的名字在本机记着，抽过的不再抽；剩下的不够一批时清空重来（重新开始一轮，界面 title 里写明白）。
+  // 随机「换一批」去重：按过的名字记在 randomShown，抽过的不再抽；剩不够一批就清空重来（界面 title 里写明）。
   const randomShown = useRef(new Set<string>());
   const takeRandom = (all: string[]): string[] => {
     const unseen = all.filter((nm) => !randomShown.current.has(nm));
@@ -341,7 +340,6 @@ export default function Compose({
         {facts.length > 0 && (
           <dl className="meta-row">
             {facts.map((f, i) => (
-              // 同一个字可以填在两格（多多），键要带格位才不会撞
               <Fragment key={`${f.ch}-${i}`}>
                 <dt className="font-serif text-body text-ink">{f.ch}</dt>
                 <dd>

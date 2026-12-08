@@ -29,8 +29,7 @@ export type SavedState = {
   theme?: Theme;
 };
 
-// 姓氏与读音不进 opts（它们不是筛选条件），但清洗规则同样只有一份：姓用 engine 的 cleanSurname，
-// 读音用 local 的 sanitizeReading。三条路径口径相同：非法取值回默认（''/0）。
+// 姓氏与读音不进 opts（不是筛选条件），但清洗规则同样只有一份：姓用 cleanSurname、读音用 sanitizeReading；三条路径口径相同，非法取值回默认（''/0）。
 const cleanSur = (s: unknown) => (typeof s === 'string' ? cleanSurname(s) : '');
 
 export function buildState(p: {
@@ -58,12 +57,12 @@ export function parseState(text: string): ParseResult {
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'json' };
   const r = raw as Record<string, unknown>;
-  // 带 app 标记但不是本应用的 → 别人的文件；没有标记但要有一个我们认识的键，否则也当别人的文件
+  // 带 app 标记但不是本应用的 → 别人的文件；没标记但至少要有一个我们认识的键，否则也当别人的
   if (typeof r.app === 'string' && r.app !== 'naming-app') return { ok: false, error: 'foreign' };
   if (!['favorites', 'blocklist', 'opts', 'surname', 'reading', 'theme'].some((k) => k in r))
     return { ok: false, error: 'foreign' };
 
-  // 收藏与拉黑逐条消毒（类型、长度、未知 book）、按 id 去重、限量，和读本机时同一套规则
+  // 收藏与拉黑逐条消毒（类型、长度、未知 book）、按 id 去重、限量，与读本机时同一套规则
   const favs: FavRecord[] = [];
   if (Array.isArray(r.favorites)) {
     const seen = new Set<string>();
@@ -106,16 +105,15 @@ export function parseState(text: string): ParseResult {
   };
 }
 
-// URL：只带轻量筛选（姓氏/读音/性别/字数/条数/搜索/排序/典籍位），收藏与拉黑留在本机。
-// 只写非默认项，所以默认筛选产生空串；reading 与 opts 的取值规则不在这里重复一遍——
-// 参数文本先解码成 opts 的字段名，再交给 local.ts 的 sanitizeOpts（与本机存储、导入文件同一套）。
+// URL 只带轻量筛选（姓氏/读音/性别/字数/条数/搜索/排序/典籍位），收藏与拉黑留在本机；只写非默认项（默认筛选产生空串）。
+// reading 与 opts 的取值规则不在这里重复：参数文本先解码成 opts 字段名，再交给 local.ts 的 sanitizeOpts（与本机存储、导入文件同一套）。
 export function toQuery(s: Pick<SavedState, 'surname' | 'reading' | 'opts'>): string {
   const q = new URLSearchParams();
   if (s.surname) q.set('s', s.surname);
   if (s.reading) q.set('r', String(s.reading));
   const o = s.opts;
   if (o.gender !== 'any') q.set('g', o.gender);
-  // 只看成词是默认门槛，只有关掉它才写进链接（wd=0），链接短一点是一点
+  // 只看成词是默认门槛，只有关掉才写进链接（wd=0）
   if (!o.wordOnly) q.set('wd', '0');
   // 来源：默认「全部来源」不写进链接，只在看某一档时带上（src=book / src=real）
   if (o.source !== 'all') q.set('src', o.source);
@@ -138,7 +136,7 @@ export function toQuery(s: Pick<SavedState, 'surname' | 'reading' | 'opts'>): st
   return q.toString();
 }
 
-// 典籍位：按 BOOK_ORDER 顺序的 0/1 串。兼容旧链接——书数增加后，短一位一律按「新书默认开」补齐
+// 典籍位：按 BOOK_ORDER 顺序的 0/1 串；兼容旧链接——书数增加后短一位按「新书默认开」补齐
 function booksFromBits(bits: string): Record<Book, boolean> | null {
   if (!/^[01]{6,}$/.test(bits)) return null;
   const padded =
@@ -148,8 +146,7 @@ function booksFromBits(bits: string): Record<Book, boolean> | null {
   return Object.fromEntries(BOOK_ORDER.map((k, i) => [k, padded[i] === '1'])) as Record<Book, boolean>;
 }
 
-// 返回的 opts 只包含链接里出现过的项：没出现的项保持本机值，出现过的项一律经过同一套消毒
-// （取值不认识时按规则回默认，不是忽略这一项）。姓氏与读音同样「出现即进入状态」。
+// 返回的 opts 只含链接出现过的项：没出现的保持本机值，出现过的过同一套消毒（取值不认识时按规则回默认，不是忽略）；姓氏与读音「出现即进入状态」
 export function fromQuery(qs: string): { surname?: string; reading?: number; opts: Partial<Opts> } | null {
   const q = new URLSearchParams(qs);
   if (![...q.keys()].length) return null;

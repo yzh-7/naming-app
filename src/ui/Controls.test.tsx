@@ -69,8 +69,7 @@ describe('Controls：输入与条件渲染', () => {
   });
 
   it('多音姓才显示读音选择，单音姓不显示', () => {
-    // 展开高级筛选后常驻 6 个 combobox（每批条数、排序、篇名、整名笔画、用字常见度下限、用字常见度上限；带 list 的输入框也是 combobox）；
-    // 多音姓（曾 céng/zēng）再多一个读音下拉
+    // 展开高级筛选后常驻 6 个 combobox（每批条数、排序、篇名、笔画、常见度上下限；带 list 的输入框也是 combobox），多音姓再多 1 个读音下拉 → 7
     const { unmount } = render(<Harness initialSurname="曾" />);
     openAdvanced();
     expect(screen.getAllByRole('combobox')).toHaveLength(7);
@@ -257,8 +256,7 @@ describe('禁用字（避讳字）', () => {
     expect(acInput().value).toBe('一二三四五六七八');
   });
   it('连打两个字：后打的字不把先打的字顶掉，字数计数器跟着走', () => {
-    // 曾经的写法是「状态一变就用 key 重建输入框」，打第二个字的瞬间框被换成旧值，
-    // 第一个字留着、第二个字没了——单靠状态断言看不出来，所以这里断言的是同一个节点的 value
+    // 断言的是同一个节点的 value 而非状态：若输入框被重建（旧写法用 key 重建），打第二个字会落空，单靠状态断言看不出来
     render(<Harness />);
     const box = acInput();
     fireEvent.change(box, { target: { value: '月' } });

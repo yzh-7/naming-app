@@ -41,14 +41,11 @@ const L0_CHARS = new Set(
   Array.isArray(whitelistJson) && whitelistJson.every(isStr) ? whitelistJson : fail('whitelist-L0 不是字符串数组'),
 );
 
-// 产物里不存 chars：双名条目的 chars 恒等于 name 拆字，1,525 条存下来要多花 7,951 B gzip
-// （实测同一份数据，删掉这个字段 91,428 → 83,478 B）。加载时由 name 展开，运行时的 PoolItem
-// 形状不变，取词、打分、界面都不用改。自检仍然逐条校验 name 是两个字——存不出 chars 不等于
-// 可以少一个校验：字数的口径在这里守着。
+// 产物里不存 chars：双名条目的 chars 恒等于 name 拆字（1,525 条存下来多花 7,951 B gzip，同一份数据
+// 91,428→83,478 B），加载时由 name 展开，运行时 PoolItem 形状不变；自检仍逐条校验 name 是两个字。
 // 共享表：原句、篇名（含 id 里的书码与拼音）、今译下标。产物里每条候选只存下标。
-// 0.14.0 起，「只为 alternates 新建的条目」用紧凑形（主出处那一段一条没动，字节与下标都不位移）：
-//   原句 → 一个字符串。带今译的句子必然已被某条主出处用到，所以追加段里的句子一律没有今译。
-//   篇名 → [书, 篇名, 作者, 是否名篇]。alternate 不参与 id 重建，所以不存 code／slug。
+// 0.14.0 起「只为 alternates 新建的条目」用紧凑形（主出处段一条没动，字节与下标不位移）：原句→一个字符串
+// （带今译的句子必然已被主出处用掉，追加段一律没有今译）；篇名→[书, 篇名, 作者, 是否名篇]（不存 code／slug）。
 type SourceTitle = { bk: string; code: string; t: string; au: string; slug: string; st: boolean };
 type SourceLine = { s: string; g: number };
 function asSources(v: unknown): {
@@ -119,13 +116,9 @@ const segOf = (line: string, it: Record<string, unknown>, where: string): string
 const idOf = (title: SourceTitle, ns: string, sq: number, prefix = ''): string =>
   `${prefix}B${title.code}_${title.slug}_${ns}_${String(sq).padStart(3, '0')}`;
 
-// 多出处（alternates）：产物里每条候选的 `alt` 是扁平整数数组，每 4 个数一条 [ti, li, pa, d]——
-// 篇名下标、原句下标、取词首字在那条原句里的下标、两个取字在原句里的距离；
-// 同一个名字里 `li` 存的是相对上一条的差值（第一条相对 0），加载时逐条累加还原。
-// 原句与篇名原文一条都不重复存。加载期逐条咬死：下标必须存在、必须不越界、必须真指到那两个字的
-// 这对位置（line[pa] 与 line[pa+d] 就是这个名字的两个字）。形状或位置不对就在这里炸，不等到界面上变成 undefined。
-// 「这一处真的属于那一篇」这件事产物自己证不了（原句表按文本去重，同一句文本可以被多篇共用），
-// 由构建门禁 scripts/verify.mjs 4h 从 data/raw 独立重算逐条核对。
+// 多出处（alternates）：每条候选的 `alt` 是扁平整数数组，每 4 个数一条 [ti, li, pa, d]（篇名下标、原句
+// 下标、首字下标、两取字距离）；同一名字里 `li` 存相对上一条的差值，加载时累加还原；原文一条不重复存。
+// 加载期逐条咬死下标不越界且真指到那两字（line[pa]、line[pa+d]）；「属于哪一篇」由 verify.mjs 4h 从 data/raw 独立重算核对。
 function asAlts(name: string, v: unknown, where: string): AltRef[] {
   if (!Array.isArray(v)) fail(`${where} 的 alt 不是数组`);
   if (v.length % 4 !== 0) fail(`${where} 的 alt 长度不是 4 的倍数（每条出处四个下标）`);
@@ -172,10 +165,9 @@ function asAlts(name: string, v: unknown, where: string): AltRef[] {
   return out;
 }
 
-// 可选字段有才带（DESIGN.md 1.3.1）：产物里 `redup`／`famous` 只带 `true`，`risk` 只带那个对象。
-// 缺键就是 false／null —— 这不是「放松校验」，而是换一条更强的校验：恒假的键不许进产物，
-// 出现了（`redup:false`、`famous:false`、`risk:null`）就地炸，因为它说明构建脚本与声明的口径分叉了。
-// 运行时形状因此与改动前逐字段相同：界面对 redup／famous 读真值、对 risk 读 null，不用改读法。
+// 可选字段有才带（DESIGN.md 1.3.1）：产物里 `redup`／`famous` 只带 `true`，`risk` 只带那个对象，缺键＝false／null。
+// 恒假的键（`redup:false`、`famous:false`、`risk:null`）不许进产物，出现就地炸——说明构建脚本与声明口径分叉了；
+// 运行时形状与改动前逐字段相同（界面读真值／null），不用改读法。
 function trueFlag(v: unknown, key: string, where: string): boolean {
   if (v === undefined) return false;
   if (v !== true) fail(`${where} 的 ${key} 存成了 ${JSON.stringify(v)}：恒假就不该带这个键（缺键＝false）`);

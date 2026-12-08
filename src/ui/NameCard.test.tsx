@@ -160,7 +160,7 @@ describe('NameCard 警示分区', () => {
     expect(chip.className).not.toContain('chip-danger');
   });
 
-  // 恒假的可选字段不进产物（DESIGN.md 1.3.1），所以卡片这一头只认加载后的值：缺键＝null。
+  // 恒假的可选字段不进产物（DESIGN.md 1.3.1）：卡片只认加载后的值，缺键＝null
   it('产物里没有 risk 键的那条：加载后运行时值是 null，卡片上没有同形旗标', () => {
     const raw = candidatesRaw as unknown as { name: string; risk?: unknown }[];
     const noKey = one(
@@ -220,8 +220,7 @@ describe('NameCard 警示分区', () => {
   });
 
   it('没有旗标时整块警示不出现，不给干净名字叠警示色', () => {
-    // 断言的范围是整张卡，所以选的这条还得满足「合注里没有小注」：
-    // NameCard 的字形小注也是 chip-warn，note 一出现就跟旗标混在一起，语料一变就会误报。
+    // 断言范围是整张卡，故这条须同时满足「合注里没有小注」：NameCard 的字形小注也是 chip-warn，note 一出现就跟旗标混，语料一变误报
     const clean = scoredAll.find((x) => x.flags.length === 0 && !shapeTags(x.name).note);
     expect(clean ?? null, '用例前提：语料里得有一条既没有旗标、合注里也没有小注的名').not.toBeNull();
     const { container } = render(
@@ -256,8 +255,7 @@ describe('NameCard 出处行', () => {
     expect(longR ?? null).not.toBeNull();
     const r2 = longR!;
     const at = r2.line.indexOf(r2.seg);
-    // 合成的落点：foot/gap 这两个数是手工摆出来的（语料里没有这样一条），
-    // 目的是把取词段挪到「同一小句末字」与「下一小句里」两侧，让命中跨句、窗口取不到单一小句。
+    // foot/gap 手工摆出（语料里没有这种条目）：把取词段挪到「同一小句末字」与「下一小句」两侧，让命中跨句、窗口取不到单一小句
     const crossed = { ...r2, foot: r2.line.slice(at).indexOf('，'), gap: 3 };
     const { container } = render(<Source r={crossed} />);
     const root = container.firstChild as HTMLElement;
@@ -268,10 +266,8 @@ describe('NameCard 出处行', () => {
   });
 
   it('短句不截窗、不加省略号', () => {
-    // 三个条件都是为了让这条断言咬得住东西：
-    // 28 是 NameCard.tsx 里的 WINDOW_MAX（改那一处也得改这里）；小句数 >= 3 保证「整行不截」
-    // 这条早退守卫真在被测的位置上——换掉这条守卫，这种多小句的短句会被截成带省略号的窗口
-    //（实测白鹿 21 字 4 小句、君君 26 字 6 小句、德博 26 字 5 小句都会因此变红）。
+    // 三个条件让断言咬得住：28 是 NameCard.tsx 的 WINDOW_MAX（改那一处也得改这里）；小句数 >= 3 才保证「整行不截」守卫真在被测位置上
+    //（换掉这条守卫，这种多小句短句会被截成带省略号的窗口）
     const short = scoredAll.find(
       (x) => x.gap === 1 && x.line.length > 0 && x.line.length <= 28 && (x.line.match(/[，、；：]/g) ?? []).length >= 3,
     );
@@ -294,9 +290,7 @@ describe('NameCard 出处行', () => {
 
 describe('NameCard 同音与同篇', () => {
   it('同音写法列出来并给来源说明；给了回调就出现「按拼音看」', () => {
-    // 选例条件：这一条的同音候选至少两条。0.23.0 同音去重之后典籍候选池里同音只剩自己，
-    // 同音栏的来源是真实人名档（引擎按 (拼音, 层级) 分层：典籍层先、人名层后，各受 4 条上限）。
-    // 这里钉住的是「引擎给几条就列几条」——把上限改成 1 或 2 都会红。
+    // 选例条件：同音候选至少 2 条（同音栏来源是真实人名档，引擎按 (拼音,层级) 分层、各受 4 条上限），钉「引擎给几条就列几条」——上限改成 1 或 2 都会红
     const withPeers = scoredAll.find((x) => sameSoundPeers(x.name, 4).length >= 2);
     expect(withPeers ?? null, '用例前提：语料里得有一条同音候选不止一个的名').not.toBeNull();
     const peers = sameSoundPeers(withPeers!.name, 4);
@@ -449,8 +443,7 @@ describe('真实人名档的出处行', () => {
 });
 describe('今译待补', () => {
   it('lg = -1 的条目在卡片上明说「今译待补」，不是空着一块', () => {
-    // 语料现在主出处一头已经没有缺口（0 句），所以这一条不靠语料碰运气：
-    // 拿一条真有今译的候选，把它的今译下标改回「没有」，验证卡片仍然把缺译文写在明面上。
+    // 语料主出处一头已无缺口（0 句），故不靠语料碰运气：拿一条真有今译的候选把今译下标改回「没有」，验证卡片仍把缺译文写在明面上
     const base = one(
       POOL.filter((it) => it.lg >= 0),
       '应有一条带今译的候选作样本',

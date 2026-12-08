@@ -1,7 +1,6 @@
 // @vitest-environment node
 // 验收门禁自身的失败路径用例（DESIGN.md 第 3 节「输入指纹」与第 1 节「确定性」）。
-// 每个用例都在临时目录里重出一份夹具（scripts/ + src/data/ + data/raw/），
-// 绝不改动仓库里的语料：语料与清单一旦被测试改动，其它用例与门禁都会读到脏数据。
+// 每个用例都在临时目录里重出一份夹具（scripts/ + src/data/ + data/raw/），绝不改动仓库语料——语料与清单一旦被测试改动，其它用例与门禁都会读到脏数据。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,9 +106,8 @@ describe('verify 门禁的失败路径', () => {
     const lines = read(dir, 'data/raw/l0-verdicts.txt').trimEnd().split('\n');
     const out = lines.map((l) => (l.startsWith('保留=') ? l + '兮' : l)); // 兮 是虚词闸门里的字
     write(dir, 'data/raw/l0-verdicts.txt', out.join('\n') + '\n');
-    // 判定表不进上游指纹（它是判定结果，不是外部语料），所以这里不需要动 SHA256SUMS。
-    // 门禁是「构建脚本自己拒绝写出产物」，不是一条 FAIL 计数：白名单准入放宽到一二三级字表之后，
-    // 闸门本身必须还能判红，否则放宽就变成没有闸门。
+    // 判定表不进上游指纹（判定结果，不是外部语料），这里不需要动 SHA256SUMS。
+    // 门禁是「构建脚本自己拒绝写出产物」，不是一条 FAIL 计数：白名单准入放宽到一二三级字表后，闸门仍必须能判红，否则放宽就变成没有闸门。
     const b = runBuild(dir);
     expect(b.code).not.toBe(0);
     expect(b.out).toContain('不该进白名单的字');
@@ -217,8 +215,7 @@ describe('verify 门禁的失败路径', () => {
     );
     expect(tampered, '夹具必须确实改到那一条判据').not.toBe(script);
     write(dir, 'scripts/build-data.mjs', tampered);
-    // 构建脚本自己会照改坏的判据重算 meta.pool_famous，产物内部照样自洽；
-    // 拦得住它的是 verify 4g 那份从 data/raw 独立重算的阈值与逐条判定。
+    // 构建脚本会照改坏的判据重算 meta.pool_famous，产物内部照样自洽；拦得住它的是 verify 4g 从 data/raw 独立重算的阈值与逐条判定。
     const { code, out } = runVerify(dir);
     expect(code).toBe(1);
     expect(failLines(out).length).toBeGreaterThan(0);
@@ -235,8 +232,7 @@ describe('verify 门禁的失败路径', () => {
     );
     expect(tampered, '夹具必须确实改到那一条判定').not.toBe(script);
     write(dir, 'scripts/build-data.mjs', tampered);
-    // 0.16.0 起别处出处的句子也全带今译，所以这一发探测先撞构建自己的守卫：
-    // alternates 一空，那 986 句今译就没人用了，构建直接报错退出。这条先记下来。
+    // 0.16.0 起别处出处全带今译，所以这一发探测先撞构建自己的守卫：alternates 一空，那 986 句今译没人用，构建直接报错退出。这条先记下来。
     const built = runBuild(dir);
     expect(built.code, '把 alternates 判定改坏后，构建自己就该发现那批今译没人用了').toBe(1);
     expect(built.out).toContain('条释义没有对应原句');
@@ -253,8 +249,7 @@ describe('verify 门禁的失败路径', () => {
     write(dir, 'data/raw/line_gloss.tsv', tsvKept.join('\n') + '\n');
     refreshSum(dir, 'line_gloss.tsv');
     expect(runBuild(dir).code, '摘干净之后构建必须收').toBe(0);
-    // 构建脚本自己那套 meta.alt_total 计数照旧在数，产物内部也自洽；
-    // 拦得住它的是 verify 4h 那份从 data/raw 独立重算的逐条比对。
+    // 构建脚本的 meta.alt_total 计数照旧在数、产物内部也自洽；拦得住它的是 verify 4h 从 data/raw 独立重算的逐条比对。
     const { code, out } = runVerify(dir);
     expect(code).toBe(1);
     expect(failLines(out).length).toBeGreaterThan(0);

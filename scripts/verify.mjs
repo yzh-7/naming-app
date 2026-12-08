@@ -86,11 +86,8 @@ const meta = JSON.parse(fs.readFileSync(`${OUT}/meta.json`, 'utf8'));
 const L0 = new Set(JSON.parse(fs.readFileSync(`${OUT}/whitelist-L0.json`, 'utf8')));
 const risk = JSON.parse(fs.readFileSync(`${OUT}/risk.json`, 'utf8'));
 const SRC = JSON.parse(fs.readFileSync(`${OUT}/sources.json`, 'utf8'));
-// 产物里每条候选只存「共享表下标＋自己独有的字段」：原句、篇名、id 都在 sources.json 那张表上。
-// 这里独立展开一遍（与 src/engine/data.ts 各自的实现），下面所有规模／出处／id 断言都读展开后的条目。
-// 可选字段有才带（DESIGN.md 1.3.1）：`redup`／`famous` 只在真带分时带键、`risk` 只在真有同形风险时带键，
-// 缺键在这里补成 false／null——所以 4／4d／4g 那些逐条断言读的仍是布尔与 null，语义与改前一字不差。
-// 键本身有没有出现由 4i 与 4g 独立断言（恒假的键不许进产物），那一段读的是没展开过的原始条目。
+// 产物里每条候选只存「共享表下标＋自己独有的字段」（原句、篇名、id 都在 sources.json）；这里独立展开一遍（与 src/engine/data.ts 各写各的），
+// 下面所有规模／出处／id 断言读的都是展开后的条目。可选键缺失补 false／null（DESIGN.md 1.3.1）；键「有没有出现」由 4i／4g 读未展开条目独立断言（恒假的键不许进产物）。
 const pad3 = (n) => String(n).padStart(3, '0');
 function expandItem(c, prefix) {
   const t = SRC.titles[c.ti];
@@ -122,8 +119,8 @@ const lineGloss = JSON.parse(fs.readFileSync(`${OUT}/line_gloss.json`, 'utf8'));
 const names = new Set(cand.map((c) => c.name));
 
 console.log('2) 实测规模（口径：起点落音步、同句读内间隔≤3、排除叠词粘连、七本典籍）');
-// 种子版（没有人工判定）时，下面每个数都精确钉死；一旦人工判定扩表，同样的检查换成「只增不减」的下界，
-// 外加结构恒等式（按书之和＝全池＝按间隔之和）——扩表不许让任何一条老名字消失，也不许让数字对不上账。
+// 种子版（无人工判定）每个数精确钉死；人工扩表后同一批检查换成「只增不减」下界＋结构恒等式（按书之和＝全池＝按间隔之和）：
+// 老名字不许消失、数字不许对不上账。
 const SEED_MODE = !meta.L0_added;
 const floorGate = (label, actual, seed) =>
   ok(
@@ -137,7 +134,7 @@ const floorGate = (label, actual, seed) =>
     gap2: 149,
     gap3: 97,
     redup: 30,
-    // daofa 32：同音去重（0.23.0）删 199 条同音名，道法侧掉了 7 条（天心/天志/天清/心渊/栋宇/清天/金君）——下限随去重后的池钉在 32
+    // daofa 32：同音去重（0.23.0）删 199 条同音名，道法侧掉了 7 条（天心/天志/天清/心渊/栋宇/清天/金君），下限随去重后的池钉在 32
     per_book: { shijing: 58, chuci: 112, lunyu: 26, shuimo: 34, song300: 199, daofa: 32 },
   };
   floorGate('Pool-B', meta.pool_B, seedPool.pool_B);
@@ -175,7 +172,7 @@ const segs = Object.values(meta.units_by_book).reduce((a, b) => a + b.segs, 0);
 const chs = Object.values(meta.units_by_book).reduce((a, b) => a + b.chars, 0);
 const expectLater = []; // 四元组要等 expect() 定义后再执行（见第 3 节末）
 ok(segs === 23133 && chs === 101805, `取词段 23,133 / 101,805 字（实际 ${segs} / ${chs}）`);
-// 第 6 本道法是「逐条收录」的 curated 语料（22 条句读行），第 7 本乐府是 vendored 语料。
+// 道法是「逐条收录」的 curated 语料（22 条句读行），第 7 本乐府是 vendored 语料。
 // 加书只该新增、不该删老名字；出处改判只允许间隔严格变小，且必须逐条钉死、不许悄悄发生。
 {
   const nonDf = cand.filter((c) => c.book !== 'daofa');
@@ -310,9 +307,8 @@ for (const s of singles) {
 ok(bad.length === 0, `全池 ${cand.length} 条 + ${singles.length} 条单字出处结构合法`, bad.slice(0, 6).join(' | '));
 const dupIds = cand.length - new Set(cand.map((c) => c.id)).size;
 ok(dupIds === 0, `id 唯一（重复 ${dupIds}）`);
-// 名字本身也要唯一：同一个双名不得既在《诗经》又在《楚辞》里出现一遍，也不得在同一部典籍里出现两遍。
-// 这条断言是 0.4.0 加的用户要求（"结果里不要有重复的名字"）。今天的主池 1,525 条名字互不相同，
-// 以后扩表／换语料时若引入同名，这里先红，由构建阶段决定保留哪一条出处（其余并入 alternates）。
+// 名字本身也要唯一（0.4.0 加的用户要求）：同名不得跨典籍或同典籍出现两遍。主池 1,525 条当前互不相同；
+// 扩表／换语料引入同名时这里先红，由构建阶段决定保留哪条出处（其余并入 alternates）。
 const dupNames = cand.length - new Set(cand.map((c) => c.name)).size;
 ok(dupNames === 0, `双名名字唯一（重复 ${dupNames} 条）`);
 const dupWithin = cand.filter((c) => cand.some((o) => o.name === c.name && o.id !== c.id));
@@ -326,13 +322,9 @@ ok(
 );
 const dupSingles = singles.length - new Set(singles.map((s) => s.char)).size;
 ok(dupSingles === 0, `单名用字唯一（重复 ${dupSingles} 条）`);
-// 同音唯一断言（0.23.0）：exact-name 唯一只挡住「同字」，但用户感知「重复」的是同音不同字
-// （如 东亮/栋良/东良 一组）。dedupHomophone（build-data）已按首读音拼音分组只留 1 条，
-// 此断言独立复算堵住最大缺口——候选池内每个首读音只对应 1 个名字。
-// 拼音口径与 build-data.mjs namePinyin 一致（逐字首读、去声调音节）；多音字取第一读，
-// 放宽去重口径或引入同音新字时这里先红。
-// 注意：pinyin-pro 在 type:'string' 下把多条读音拼成一个空格串，必须先 split 再取 [0]，
-// 直接 [0] 会拿到音节首字母（'可' → 'k'），build-data 的 numbered 就是这么拆的。
+// 同音唯一断言（0.23.0）：exact-name 唯一只挡「同字」，用户感知「重复」的是同音不同字（东亮/栋良/东良 一组）。
+// 拼音口径与 build-data.mjs namePinyin 一致（逐字首读、去声调音节，多音字取第一读）；放宽口径或引入同音新字时这里先红。
+// 坑：pinyin-pro type:'string' 多读音拼成空格串，必须先 split 再取 [0]，直接 [0] 拿到的是音节首字母（'可' → 'k'）。
 const firstSyl = (ch) =>
   pinyinOf(ch, { toneType: 'num', type: 'string', multiple: true })
     .split(/[,\s]+/)
@@ -435,8 +427,8 @@ console.log('4b) 出处今译：按书数覆盖率，缺今译必须是 lg=-1 �
     glossMismatch.slice(0, 3).join(' | '),
   );
   const unused = [...rawGloss.keys()].filter((src) => !byLine.has(src) && !altSentences.has(src));
-  // 同音去重（0.23.0）会把被删名字的主/别处原句从产物摘掉，line_gloss.tsv 对应行要一并剪掉（构建期 throw 会列出闲置行），
-  // 所以这里仍然要 100% 干净：写了译文的句子必须真被某条出处用到（主出处或别处出处）。
+  // 同音去重（0.23.0）会把被删名字的原句从产物摘掉、line_gloss.tsv 对应行一并剪掉（构建期 throw 列闲置行），
+  // 故仍要 100% 干净：写了译文的句子必须真被某条出处用到（主或别处都算）。
   ok(
     unused.length === 0,
     `raw 今译没有闲置条目（闲置 ${unused.length} 条：写了译文的句子必须真被某条出处用到，主出处或别处出处都算）`,
@@ -494,9 +486,8 @@ console.log('4c) 编号前缀碰撞：计数键是去声调拼音，同篇同音
   );
 }
 
-// 语料里「相邻两字」的出现次数：4d 的成词证据与 4g 的名句层共用这一份重算结果。
-// 它与 build-data 的 adjacent 是两份各写各的实现——同一条口径（每篇正文单独取、按非汉字字符切段、
-// 段内长度 2 的滑动窗、允许重叠），谁改歪了另一份就把谁咬住。
+// 语料里「相邻两字」出现次数：4d 成词证据与 4g 名句层共用这份重算。
+// 与 build-data 的 adjacent 各写各的实现、同一口径（每篇正文单独取、按非汉字切段、段内长度 2 滑动窗、允许重叠）——谁改歪了另一份咬住。
 const BOOK_KEYS = ['shijing', 'chuci', 'lunyu', 'shuimo', 'song300', 'daofa', 'yuefu'];
 const adjacentCount = (() => {
   const adj = new Map();
@@ -654,8 +645,7 @@ console.log('4f) 真实人名档：来源独立、与派生表一致、跨层不
 
 console.log('4g) 名句层 famous：跨全池的单一阈值与逐条判定，全部由 data/raw 独立重算（不读回 meta 自己跟自己比）');
 {
-  // 判据（与 build-data 那段各写各的）：候选全池里「这两个字在语料正文里确实挨着过」（a ≥ 1）的那部分取词，
-  // 复现次数排成一个数列，取它的 90 分位 T；一条候选的名字 a ≥ T 就记 famous:true，打分 +8。
+  // 判据（与 build-data 各写各的）：池中 a ≥ 1（语料里确凿相邻过）的取词按复现次数排成数列，取 90 分位 T；名字 a ≥ T 记 famous:true，+8 分。
   const counts = cand
     .map((c) => adjacentCount.get(c.name) ?? 0)
     .filter((v) => v >= 1)
@@ -674,8 +664,7 @@ console.log('4g) 名句层 famous：跨全池的单一阈值与逐条判定，�
     `逐条 famous 与语料重算一致（重算阈值 T=${T}，有复现的取词 ${counts.length} 条，不符 ${bad.length} 条）`,
     bad.slice(0, 4).join(' | '),
   );
-  // 同一个判据还管产物的形状：带 `famous` 键 ⟺ 重算该带这一分。恒假的 `famous:false` 不许进产物
-  // （DESIGN.md 1.3.1「可选字段有才带」），所以这里断的是「键的有无」本身，不是「键的值」。
+  // 同一判据还管产物形状：带 `famous` 键 ⟺ 重算该带分；恒假的 `famous:false` 不许进产物（DESIGN.md 1.3.1），故断的是「键的有无」而非「键的值」。
   const badKey = [];
   let famousKeys = 0;
   for (const c of candRaw) {
@@ -736,12 +725,9 @@ console.log('4g) 名句层 famous：跨全池的单一阈值与逐条判定，�
 
 console.log('4h) 多出处 alternates：每个双名的全部可核对出处由 data/raw 独立重算，逐条比对产物（不是抽样）');
 {
-  // 重算口径（与 build-data 那份各写各的实现，谁改歪了另一份就把谁咬住）：
-  //   每篇正文单独取（唐诗按「，」拼、道法按「。」拼）→ 按句读 。！？； 切句 → 每句按小句读 ，、： 切段 →
-  //   去掉引号与非汉字、以「兮」为切点得到取词段 → 起点落该书音步表、与第二字间隔 1～3、
-  //   跨字取词时两个取字都不许落在叠词内 → 每个（起点，间隔）就是一处可核对出处。
-  // 去重键：书 · 篇名 · 作者 · 原句 · 那两个字的原句下标 · 间隔——语料里重复的文本撞不出第二处。
-  // 主出处＝这些处里间隔最小的那处，同间隔取语料里先出现的那处；其余各处按 [ti, li, pa, d] 存进产物的 alt。
+  // 重算口径（与 build-data 各写各的实现，谁改歪了另一份咬住）：每篇正文单独取（唐诗「，」拼、道法「。」拼）→ 按 。！？； 切句 → 按 ，、： 切小句 →
+  // 去引号与非汉字、以「兮」为切点得取词段；起点落该书音步表、与第二字间隔 1～3、跨字时两字都不许落叠词内 → 每个（起点，间隔）一处可核对出处。
+  // 去重键：书 · 篇名 · 作者 · 原句 · 两字原句下标 · 间隔（重复文本撞不出第二处）。主出处＝间隔最小者，同间隔取语料先出现者；其余按 [ti, li, pa, d] 存 alt。
   const textsOf = (b) => {
     const j = JSON.parse(fs.readFileSync(`data/raw/${b}.json`, 'utf8'));
     if (b === 'lunyu') return j.flatMap((ch) => ch.paragraphs);
@@ -952,8 +938,8 @@ console.log('4h) 多出处 alternates：每个双名的全部可核对出处由 
       meta.alt_occurrences === occTotal,
     `meta 的 alternates 计数与重算一致（meta ${meta.alt_names} 条／${meta.alt_total} 处／最多 ${meta.alt_max}，重算 ${altNames}／${altTotal}／${altMax}）——对照用，判定依据是上面那段重算`,
   );
-  // 主出处用的那一段共享表必须是「从头连续的一段」：0..N-1 全被主出处引用，alternates 追加的条目一律排在它后面。
-  // 这条守住的是 id 不变的前提（ti/li 不许位移），N 也钉死在 alternates 之前的实测值上。
+  // 主出处用的共享表段必须是从头连续的一段（0..N-1 全被主出处引用，alternates 追加条目排在其后）：
+  // 这是 id 不变（ti/li 不许位移）的前提，N 钉死在 alternates 之前的实测值上。
   const mainLines = new Set([...cand, ...singles].map((c) => c.li));
   const mainTitles = new Set([...cand, ...singles].map((c) => c.ti));
   const contiguous = (set, total) =>
@@ -1009,9 +995,8 @@ console.log(
   '4i) 产物形状：恒假的可选字段一律不落键（risk:null / redup:false / famous:false 不进产物，缺键＝null／false）',
 );
 {
-  // 口径是 DESIGN.md 1.3.1「可选字段有才带」，0.14.0 的产物没照做（1,613 个 risk:null、1,612 个 redup:false、
-  // 1,567 个 famous:false）。这一节断的不是「键的值」而是「键的有无」：带键 ⟺ 那条判定为真。
-  // 逐条依据各自独立：redup 照字面（叠字就是两字相同）、famous 照 4g 的重算、risk 照 4d 已核对过的词频 w（≥500）。
+  // 口径 DESIGN.md 1.3.1「可选字段有才带」；0.14.0 产物没照做（1,613 risk:null、1,612 redup:false、1,567 famous:false）。
+  // 本节断「键的有无」而非「键的值」：带键 ⟺ 判定为真。依据各自独立——redup 照字面（两字相同）、famous 照 4g 重算、risk 照 4d 词频 w（≥500）。
   const bad = [];
   const keyCount = { risk: 0, redup: 0, famous: 0 };
   const riskNames = new Set();
@@ -1182,8 +1167,7 @@ console.log('4k) 今译质量口径（0.21.0 第二轮通读立下的四条，�
 
 console.log('4l) 文档对账：文档里报「当前值」的数字必须与 meta 一致（数得出来，不许悄悄漂移）');
 {
-  // 每条：文档里的特征句 → 句中的数字 → 对账的 meta 字段。
-  // 文档改了措辞导致特征句找不到也判红——门禁要跟文档一起调，不许静默放行。
+  // 每条：文档特征句 → 句中数字 → 对账的 meta 字段；文档改措辞致特征句找不到也判红——门禁要跟文档一起调，不许静默放行。
   const checks = [
     {
       file: 'data/raw/LICENSES.md',
@@ -1294,9 +1278,8 @@ console.log('5) 性别风格：字表未漂移 + 强弱两级 + 真筛选不变�
     '五级标签之和恰为 Pool-B 全池，没有漏判',
   );
 
-  // 这一段断的是**分类档位**：反向一律不属该侧；中性自成一档；同侧分「强命中」与「只靠一个字命中的疑似」。
-  // 界面默认档含疑似（src/engine/name.ts 的 genderPass 不区分强弱，Controls.tsx 的「含疑似」只管标签），
-  // 所以这两个数不是「界面默认候选集」，别把它读成筛选语义。
+  // 这段断的是**分类档位**：反向一律不属该侧；中性自成一档；同侧分「强命中」与「只靠一字命中的疑似」。
+  // 界面默认档含疑似（src/engine/name.ts genderPass 不分强弱，Controls.tsx「含疑似」只管标签），故这两个数不是「界面默认候选集」，别读成筛选语义。
   const kept = (side, weak) =>
     cand.filter((c) => {
       const k = cls(c.name);

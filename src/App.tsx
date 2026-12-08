@@ -38,12 +38,10 @@ const favSnap = (r: Result, from?: 'gen' | 'compose') => ({
 });
 const num = (n: number) => n.toLocaleString('en-US');
 
-// 导入的体积上限：8 MiB。实测本应用最大的一份导出（全量候选 JSON，1,525 条）是 618,163 B（0.59 MiB），
-// 收藏/拉黑/设置那份更小；上限只用来在 JSON.parse 之前把几十兆的文件挡住，不去解析它。
+// 导入体积上限 8 MiB：只在 JSON.parse 前挡住几十兆的文件、不去解析（本应用最大的全量候选导出约 0.6 MiB）。
 const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
-// 300ms 防抖：搜索框的值（opts.search）本身逐键生效，但 plan() 是全池重打分的整条计划，
-// 打字期间结果区让输入先停 300ms 再重算；「换一批」与导出走的是已经停下来的值。
+// 300ms 防抖：opts.search 逐键照存，但 plan() 是全池重打分，打字时结果区让输入停 300ms 再重算；「换一批」与导出用停下来的值。
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => {
@@ -84,9 +82,7 @@ export default function App() {
   const [favGender, setFavGender] = useState<FavFilterGender>('');
   const [compare, setCompare] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  // 撤销：收藏／拉黑／分组／导入这几步改的是本机存着的东西，点错一下没法自己复原。
-  // 记的是「这一步之前的两份名单」；点撤销时先确认这一步之后没再动过它们——
-  // 动过就明说失效，绝不拿旧快照覆盖用户后来的改动。
+  // 撤销：收藏/拉黑/分组/导入改的是本机数据，点错没法自复原。记「这一步之前」的两份名单，撤销时先确认之后没再动过——动过就明说失效，不拿旧快照覆盖。
   type Step = {
     label: string;
     fav: store.FavRecord[];
@@ -130,8 +126,7 @@ export default function App() {
     setSurname(s);
   };
 
-  // 本机存储不可用（隐私模式、配额写满、站点策略禁用）时写入不再抛出，但必须让人看见「这次没保存」。
-  // 只有这一条路：存储层在第一次写失败时通知，界面上不再每个动作各自查一遍（那是同一件事的第六份实现）
+  // 存储不可用（隐私模式/写满/被禁）时写入不抛错，但要让人看见「这次没保存」；只有这条路：存储层首次写失败时通知，界面不再每个动作各查一遍。
   useEffect(() => store.subscribeStorageFailure(() => setStorageBroken(true)), []);
 
   // 换页时回到顶部：粘性页头常驻，若沿上一页的滚动位置落下，第一张卡片会被页头压在下面
@@ -164,8 +159,7 @@ export default function App() {
   }, [theme]);
 
   const effective: Opts = useMemo(() => ({ ...opts, exclude: [...block] }), [opts, block]);
-  // 搜索 300ms 防抖：输入框逐键生效（opts.search 照存），但 plan() 这条最贵的整池重打分
-  // 要等输入停下来再跑；结果区与池子摘要都用停下来的这份
+  // 搜索 300ms 防抖（见 useDebounced）：结果区与池子摘要都用停下来的那份
   const searchDebounce = useDebounced(opts.search, 300);
   const planOpts = useMemo(() => ({ ...effective, search: searchDebounce }), [effective, searchDebounce]);
   const paged = useMemo(
@@ -176,8 +170,7 @@ export default function App() {
     [sur, planOpts, batch, reading],
   );
   const results = paged.page;
-  // plan() 已经数过一遍就不再数第二遍；没填姓时 plan 不跑，池子规模仍然要写进摘要——
-  // 否则首屏只剩一片空白，用户看不出这套语料到底有多少名字可挑（0.11.0 一度把这一行丢了）
+  // plan() 已数过就不再数第二遍；没填姓时 plan 不跑，池子规模仍要写进摘要——否则首屏一片空白，看不出语料有多少名字可挑。
   const poolCount = sur ? paged.pool : poolSize(planOpts);
 
   const scored = useCallback(
@@ -195,8 +188,7 @@ export default function App() {
     }
     return out;
   }, [fav, sur, effective, reading]);
-  // 禁用字只筛生成页，收藏不跟着筛：那是用户自己存下来的名字，悄悄藏起来比说明更糟。
-  // 这里只数出「含禁用字的收藏有几条」并在收藏页写明白。
+  // 禁用字只筛生成页、不筛收藏：那是用户自己存的名字，悄悄藏起比说明更糟；这里只数「含禁用字的收藏有几条」并在收藏页写明白。
   const favAvoidHits = useMemo(() => {
     const ac = opts.avoidChars;
     if (!ac) return 0;
@@ -220,8 +212,7 @@ export default function App() {
 
   const favIds = useMemo(() => new Set(fav.map((f) => f.id)), [fav]);
   const blockIds = useMemo(() => new Set(block), [block]);
-  // from 只在「从哪一页存的」确实知道的时候写：生成页写 gen，自选页自己另有一条路；
-  // 收藏页与拉黑页上的按钮此时多半是取消收藏，真要重新收藏就留空（进「未记录」）
+  // from 只在确实知道「从哪一页存的」时写：生成页写 gen，自选页另有一条路；收藏页/拉黑页的按钮此时多半是取消收藏，重新收藏就留空（进「未记录」）。
   const toggleFav = (r: Result, from?: 'gen' | 'compose') => {
     const removing = favIds.has(r.id);
     const afterFav = removing ? store.removeFavorite(r.id) : store.addFavorite(r.id, favSnap(r, from));
@@ -246,13 +237,11 @@ export default function App() {
       afterBlock,
     });
   };
-  // 分组改名 / 删组（连同条目一起删）。数据改动与撤销快照都在 App 侧；
-  // 收藏页当前选中的那个分组是 App 主体的视图状态，改名跟组、解散清组都在这里
+  // 分组改名/删组（连同条目）：数据改动与撤销快照都在 App 侧；收藏页当前选中的分组是 App 主体的视图状态，改名跟组、解散清组都在这里。
   const doRenameGroup = (from: string, to: string) => {
     if (!to || to === from) return;
     const afterFav = store.renameGroup(from, to);
     setFav(afterFav);
-    // 改名跟组：当前选中的分组就是旧组名时跟到新组名
     setFavGroup((g) => (g === from ? to : g));
     notify(`分组「${from}」已改名为「${to}」`, {
       label: `把分组「${from}」改名为「${to}」`,
@@ -266,7 +255,6 @@ export default function App() {
     const before = fav.filter((f) => f.group === g).length;
     const afterFav = store.clearGroup(g);
     setFav(afterFav);
-    // 解散清组：当前选中的分组被解散后回空
     setFavGroup((cur) => (cur === g ? '' : cur));
     notify(`分组「${g}」已解散，${before} 条收藏回到未分组（收藏本身没删）`, {
       label: `解散分组「${g}」`,
@@ -276,8 +264,7 @@ export default function App() {
       afterBlock: block,
     });
   };
-  // 备注与分组在失焦 / Enter / 卸载兜底时才写盘，且只提交真正改过的字段；
-  // 打字期间 DOM 归用户（IME 安全，与 CharField 同口径），存储不做逐键读改写
+  // 备注/分组在失焦、Enter、卸载兜底时才写盘，且只提交真正改过的字段；打字期间 DOM 归用户（IME 安全，同 CharField 口径），不做逐键读改写。
   const patchFav = (id: string, p: { note?: string; group?: string }) => setFav(store.updateFavorite(id, p));
   const removeFav = (id: string) => setFav(store.removeFavorite(id));
 
@@ -286,7 +273,7 @@ export default function App() {
     downloadText(serialize(st), `naming-${new Date().toISOString().slice(0, 10)}.json`);
     notify(`已导出：收藏 ${fav.length} · 拉黑 ${block.length}`);
   };
-  // 候选全量导出：count:0＝一屏全展，paginate 会把整个筛选结果放进同一页，导出的就是「翻不完的池」本身
+  // 候选全量导出：count:0 让 paginate 把整个筛选结果放进同一页，导出的就是「翻不完的池」本身。
   const doExportCandidates = (fmt: 'csv' | 'json') => {
     const all = plan(sur, { ...planOpts, count: 0 }, 0, reading).page;
     if (!all.length) {
@@ -313,8 +300,7 @@ export default function App() {
       notify('导入失败：这个文件读不出来（可能被浏览器拦下，或选完就被移走了）。请重新选一次。');
       return;
     }
-    // File.size 只是选文件那一刻的报告值（选完被改过、或特殊文件系统报 0 都会漏过上面那道闸），
-    // 读出来之后按实际字节再判一次
+    // File.size 只是选文件那一刻的报告值（选完被改过、或特殊文件系统报 0 都会漏过上一道闸），读出后按实际字节再判一次。
     const bytes = new TextEncoder().encode(text).length;
     if (bytes > MAX_IMPORT_BYTES) {
       notify(
@@ -403,9 +389,8 @@ export default function App() {
       >
         跳到内容
       </a>
-      {/* 页头常驻且粘在顶部：四个页都在同一位置看到导航与昼夜切换 */}
+      {/* 页头粘顶：四个页在同一位置看到导航与昼夜切换 */}
       <header className="sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur-md no-print">
-        {/* 手机两行：第一行 徽标+站名+昼夜切换，第二行整宽页签；≥640px 收回一行 */}
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5 sm:gap-y-2 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
@@ -490,7 +475,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 操作反馈放在屏幕底部，手机上不挤动正文；aria-live 保持不变 */}
+        {/* 操作反馈放屏幕底部（手机上不挤正文）；保留 aria-live */}
         <div
           aria-live="polite"
           className={
@@ -510,11 +495,9 @@ export default function App() {
         </div>
 
         {tab === 'gen' && (
-          /* 宽屏两栏：左边筛选常驻（粘顶），右边结果栅格；窄屏退回单列，筛选在上 */
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(19rem,21.5rem)_minmax(0,1fr)] xl:gap-6">
             <div className="min-w-0 space-y-3 no-print xl:sticky xl:top-[5.25rem] xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
-              {/* 手机上引导语排在筛选之前：筛选收成四行之后它才终于落在首屏里，
-                  排在筛选之后它就被推到 1000px 开外，没人看得见 */}
+              {/* 手机上引导语排在筛选之前：筛选收成四行后它才落在首屏里；排在筛选之后会被推到屏外 */}
               {narrow && !sur && <FirstVisitNote />}
               <Controls
                 surname={surname}

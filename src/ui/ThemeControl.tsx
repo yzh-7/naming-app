@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { THEME_LABEL, type Theme } from '../store/local';
 
-/* 昼夜切换常驻在页头，四个页面都能切；三档直接点，不再循环。
-   桌面显示文字，手机端只显示图标（44px 方块 + aria-label）。 */
+/* 昼夜切换常驻页头，四个页都能切；三档直接点、不循环。桌面显示文字，手机端只出图标（44px 方块 + aria-label）。 */
 const OPTS: { v: Theme; icon: ReactNode }[] = [
   {
     v: 'system',

@@ -39,10 +39,8 @@ const SORTS: { v: SortKey; label: string }[] = [
 const fmt = (n: number) => n.toLocaleString('en-US');
 
 /**
- * 生成页的筛选要不要收成几行：640px 以下（手机）只留「姓 / 每批条数 / 换一批 / 高级筛选」四行，
- * 其余条件全部收进「高级筛选」——原来 28 个控件摊成 17 行，引导语和第一张卡片都被推到首屏之外。
- * 用 matchMedia 而不是只用 CSS：display:none 藏起来的输入框仍然在可访问性树里、还能 Tab 进去，
- * 手机上的「藏起来」必须是真不渲染，折叠按钮才说得过去。
+ * 手机（<640px）把筛选收成「姓 / 每批条数 / 换一批 / 高级筛选」四行，其余收进「高级筛选」。
+ * 用 matchMedia 而非纯 CSS：display:none 的输入框仍在可访问性树里、可 Tab 进去，手机上的「藏起来」必须真不渲染，折叠按钮才说得过去。
  */
 const NARROW_QUERY = '(max-width: 39.98rem)'; // 640px 以下，与界面上的 sm 同一道边界
 
@@ -71,10 +69,8 @@ function poolSummary(poolCount: number, perPage: number, pages: number, pageNo: 
 }
 
 /**
- * 汉字输入框。值不由 React 回填：中文输入法组字时框里先出现拉丁字母，回填会把组字打断。
- * 也不能用 key={value} 逼它重建——实测第一个字上屏后焦点掉到 <body>、第二个字直接落空。
- * 这里只在「外部改值」（点「不限」、导入文件、带参数的链接）且框不是当前焦点时把 DOM 拉回状态值，
- * 打字途中 DOM 与状态可以短暂不一致（拉丁字母、超出上限的字），失焦时对齐。
+ * 汉字输入框：值不由 React 回填（中文输入法组字时框里先出拉丁字母，回填会打断组字），也不可用 key={value} 重建（实测首字上屏后焦点掉到 <body>、次字落空）。
+ * 只在「外部改值」（点不限、导入文件、带参链接）且框非焦点时把 DOM 拉回状态值；打字途中 DOM 与状态可短暂不一致，失焦时对齐。
  */
 function CharField({
   value,
@@ -149,8 +145,7 @@ export default function Controls({
 
   return (
     <section className="card space-y-4">
-      {/* 第一组：手机上只有姓、每批条数、换一批三行——首屏要先留给引导语与第一张卡片。
-          宽屏照旧把名字字数／性别风格／成词门槛摆在同一组里 */}
+      {/* 第一组：手机只留姓、每批条数、换一批——首屏先留给引导语与第一张卡片；宽屏把名字字数/性别风格/成词门槛摆进同一组 */}
       <div
         className={
           narrow
@@ -202,7 +197,7 @@ export default function Controls({
           </select>
         </label>
         {!narrow && <FormFilters opts={opts} patch={patch} />}
-        {/* 「每批条数」选了全部时只有一页，这个按钮点了什么都不发生——那就别摆在那儿 */}
+        {/* 「每批条数」选全部时只有一页，换一批点了没作用——不摆出来 */}
         {pages > 1 && (
           <button onClick={onBatch} className={`btn-primary ${narrow ? 'w-full' : 'col-span-full sm:ml-auto'}`}>
             换一批 · {pageNo + 1}/{pages}
@@ -459,8 +454,7 @@ function FormFilters({ opts, patch }: { opts: Opts; patch: (p: Partial<Opts>) =>
   );
 }
 
-// 输入里出现表内的繁体字时给一行对照。输入框里保留的是用户打下的字形，归一只发生在匹配处，
-// 所以这一行存在的意义就是「你的字没有被换掉，只是按简体去搜」。
+// 输入里出现表内繁体字时给一行对照：输入框保留用户打下的字形，归一只发生在匹配处——「你的字没被换掉，只是按简体去搜」。
 function ScriptHint({ value }: { value: string }) {
   const rewrites = traditionalRewrites(value);
   if (!rewrites.length) return null;

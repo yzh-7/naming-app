@@ -37,8 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
-  // defineProperty 钉在 navigator 上的 clipboard 不归 restoreAllMocks 管；
-  // 不摘掉的话，后面那些「没有剪贴板所以走退路」的分支会被静默跳过。
+  // defineProperty 钉在 navigator 上的 clipboard 不归 restoreAllMocks 管，不摘掉「没有剪贴板走退路」的分支会被静默跳过
   if (Object.prototype.hasOwnProperty.call(navigator, 'clipboard'))
     delete (navigator as unknown as { clipboard?: unknown }).clipboard;
 });
@@ -120,8 +119,7 @@ describe('App 集成冒烟', () => {
     expect(names).toHaveLength(2);
     expect(new Set(names).size, '两列应该是不同的名字').toBe(2);
     names.forEach((full, i) => {
-      // 姓固定一个字：去掉首字是候选名；再用同一列的出处把同名条目钉死，
-      // 最后比的是「这一列的今译 ＝ 这个条目的今译」，而不是拿今译反查今译
+      // 姓固定一字（去掉首字是候选名），再用同一列的出处把同名条目钉死：比「这一列的今译＝该条目的今译」，而非拿今译反查今译
       const it = POOL.find((p) => `苏${p.name}` === full && `《${BOOK_LABEL[p.book]}·${p.title}》` === sources[i]);
       expect(it, `${full}／${sources[i]} 在候选池里对不上条目`).toBeTruthy();
       expect(glosses[i], full).toBe(lineGlossOf(it!));
@@ -267,8 +265,7 @@ describe('App 集成冒烟', () => {
     const cards = screen.getAllByRole('article');
     expect(cards.length).toBeGreaterThan(0);
     for (const c of cards) {
-      // 主出处块的「书·篇」段必带篇名：篇名后接 》（无作者）或 ·（有作者，如《楚辞·涉江·屈原》）。
-      // 旧断言写死 `·${want}》`，只认无作者形态——同音去重后卡片排序变了，带作者的篇就漏匹配
+      // 主出处块的「书·篇」段必带篇名：篇名后接 》（无作者）或 ·（有作者，如《楚辞·涉江·屈原》）；只认 》会漏掉带作者的篇
       const main = c.querySelector('[data-block="source"]')?.textContent ?? '';
       expect(main, '篇名筛选后主出处就该这一篇').toMatch(new RegExp(`·${want}[》·]`));
     }
@@ -365,9 +362,8 @@ describe('App 集成冒烟', () => {
 });
 
 describe('App 的分组、排序、对比上限、导出与主题联动', () => {
-  // 文件名里的日期：App 是在点击那一刻各取一次 UTC 日，用例若只在模块作用域取一次，
-  // 跨 UTC 日界（北京时间早上八点左右）跑就会假红。这里认「今天或前一天」，
-  // 并显式断言同一批文件的日期是同一个。
+  // 文件名日期：App 在点击那一刻各取一次 UTC 日，用例若只在模块作用域取一次，跨 UTC 日界（北京时间早上八点左右）跑就会假红
+  // 这里认「今天或前一天」，并显式断言同一批文件的日期是同一个
   const dateOf = (name: string) => /(\d{4}-\d{2}-\d{2})/.exec(name)?.[1] ?? '';
   const dated = (prefix: string, ext: string) =>
     expect.stringMatching(new RegExp(`^${prefix}-\\d{4}-\\d{2}-\\d{2}\\.${ext}$`)) as unknown as string;
@@ -393,10 +389,8 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
       within(screen.getByRole('heading', { level: 3, name: full }).closest('article')!).getByRole('button', {
         name: '收藏',
       });
-    // 这三条（苏明月 / 苏霜雪 / 苏远山）在当前语料里：笔画 12・28・10，常见度 28,649・8,773・4,947——
-    // 两把尺子给出的顺序不一样，下面的比对才有东西可咬。前提全部显式断言，语料一变就先红在这里。
-    // 苏明月 在第一屏，苏霜雪 / 苏远山 在换一批之后那一屏（batch 1）。
-    // 收藏顺序（新→旧）= 苏远山、苏霜雪、苏明月，笔画 10・28・12 是乱序；常见度递减是苏明月打头，与收藏顺序不同。
+    // 苏明月 / 苏霜雪 / 苏远山：笔画 12・28・10，常见度 28,649・8,773・4,947——两把尺子顺序不同，比对才有东西可咬
+    // 苏明月 在第一屏；苏霜雪 / 苏远山 在换一批那屏（batch 1）；收藏顺序（新→旧）= 苏远山、苏霜雪、苏明月，笔画 10・28・12 乱序，常见度递减苏明月打头，与收藏顺序不同；前提全部显式断言，语料一变先红在这里
     const firstScreen = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent!);
     expect(firstScreen, '用例前提：苏明月 应当在第一屏').toContain('苏明月');
     fireEvent.click(favOf('苏明月'));
@@ -442,9 +436,8 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
   });
 
   it('分数档真的按分数排：先收藏的那条低分的被挪到后面，同分的两条保持收藏时的先后', () => {
-    // 这三条要满足：分数不全都相同、其中有两条同分、而且收藏时的先后本身不是按分数排好的。
-    // 不满足的话「按分数递减」这条断言就咬不住东西（把 sort 换成什么都不做也能过），
-    // 所以这三条前提都写成显式断言，语料一变就以「前提不成立」红，而不是悄悄放行。
+    // 三条须满足：分数不全相同、有两条同分、收藏先后本身未按分数排好；否则「按分数递减」咬不住（sort 换成空操作也能过）
+    // 故三条前提都写成显式断言，语料一变就以「前提不成立」红，而非悄悄放行
     render(<App />);
     fireEvent.change(screen.getByLabelText('姓（可复姓）'), { target: { value: '苏' } });
     const batch = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent!);
@@ -456,8 +449,7 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
     // 当前口径下这三条：苏采薇 59、苏白露 59（同分的那两条）、苏淇水 58（低分的那条），都在第一屏里。
     const want = ['苏采薇', '苏白露', '苏淇水'];
     for (const n of want) expect(batch, `用例前提：${n} 应当在这一屏里`).toContain(n);
-    // 收藏的先后顺序很要紧：默认档就是收藏记录的顺序（新收藏的在前），低分的那条最后收藏、
-    // 才会正好落在队首，被分数档挪到队尾。
+    // 收藏先后要紧：默认档按收藏记录顺序（新收藏在前），低分条最后收藏才正好落队首、被分数档挪到队尾
     for (const n of want) fireEvent.click(favOf(n));
     fireEvent.click(screen.getByRole('link', { name: /收藏 3/ }));
 
@@ -610,8 +602,7 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
   it('跟随系统主题时系统的深色偏好一变就套用，卸载时把监听摘掉', () => {
     const DARK = '(prefers-color-scheme: dark)';
     const handlers = new Map<string, EventListener[]>();
-    // matchMedia 桩按 media 分别记账：深色偏好与「窄屏」两路监听都走这里，
-    // 只按事件名计数的话会互相顶数（主题一路 ＋ 生成页两处窄屏判定各一路）
+    // matchMedia 桩按 media 分别记账：深色偏好与「窄屏」两路监听都走这里，只按事件名计数会互相顶数（主题一路＋生成页两处窄屏判定各一路）
     const mq = (media: string) => ({
       matches: false,
       media,
@@ -735,8 +726,7 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
   });
 
   it('导入一个「什么都没有」的文件与导入一个读不出来的文件：两条失败文案各自说清原因，都不动已有收藏', async () => {
-    // 先往库里放一条真收藏。原来这一条断言的是「库里是空的」，而用例开始时库里本来就空——
-    // 那种断言怎么改都不会红；换成「已有的那条不许被动」，失败路径顺手清库或覆盖就会被咬住。
+    // 先往库里放一条真收藏，断言「已有的那条不许被动」：失败路径顺手清库或覆盖就会被咬住
     const keep = at(POOL, 7, '候选池 POOL');
     localStorage.setItem(FAV_KEY, JSON.stringify([{ id: keep.id, ts: 1 }]));
     const idsStored = () => (JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]') as { id: string }[]).map((f) => f.id);
@@ -767,8 +757,7 @@ describe('App 的分组、排序、对比上限、导出与主题联动', () => 
     fireEvent.change(screen.getByLabelText('姓（可复姓）'), { target: { value: '苏' } });
     fireEvent.click(one(screen.getAllByRole('button', { name: '分享卡' }), '「分享卡」按钮列表'));
     const shareNotice = await screen.findByText(/分享卡片已生成/);
-    // 这一条走的是「链接短、二维码画得出来」那一支，就断这一支的原话；
-    // 另一支（链接过长）在下面那条里断，两条都不写「或」，否则任一支改坏都查不出来。
+    // 本条只断「链接短、二维码画得出来」这一支的原话；另一支（链接过长）在下面那条里断——两条都不写「或」，任一支改坏都查得出来
     expect(shareNotice.textContent).toBe('分享卡片已生成（含扫码二维码）');
     fireEvent.click(one(screen.getAllByRole('button', { name: '复制信息' }), '「复制信息」按钮列表'));
     expect(await screen.findByText('名字信息已复制')).toBeInTheDocument();

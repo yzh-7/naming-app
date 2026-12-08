@@ -93,11 +93,9 @@ function finalOf(syl: string) {
   return /^[jqxy]$/.test(ini) && fin.startsWith('u') ? `ü${fin.slice(1)}` : fin;
 }
 
-// 静态那几分只读构建期写进条目的事实，运行时不再判一遍。
-// famous（名句层）的判据住在构建期：候选全池里「这两个字在语料正文里确实挨着过」（a ≥ 1）的那部分取词，
-// 复现次数排成数列取 90 分位 T（本轮 T=4），a ≥ T 的条目带 famous:true。它不再是「每本书各自的取词段
-// 复现 ≥ 2」——那条在这七本语料里恒等于「这条取词段恰好还出现过一次」，58／1,660 条命中，明月、君子都没有。
-// 阈值与逐条判定由 verify 4g 从 data/raw 独立重算，跑偏就判红（scripts/build-data.mjs 同注释）。
+// 静态分只读构建期写进条目的事实，运行时不再判。famous（名句层）：语料相邻词频 90 分位 T（本轮 4），
+// a ≥ T 的条目带 famous:true（旧口径「每书复现 ≥ 2」命中 58/1660 条且明月、君子都不在，已弃）。
+// 阈值与逐条判定由 verify 4g 从 data/raw 独立重算，跑偏判红（build-data.mjs 同注释）。
 function staticDeltas(item: Named & { famous?: boolean; tier?: string }): Delta[] {
   const d: Delta[] = [];
   const gap = item.gap ?? 1;
@@ -261,10 +259,8 @@ export function popularity(name: string) {
 // 逐字用字频次的最小值：筛「不含冷僻字」要用最小值；展示流行度用的是最大值（lead）
 export const minGnOf = (name: string) => Math.min(...[...name].map((ch) => CHARS[ch]?.gn ?? 0));
 
-// 独特度分（0-100，越高越独特）：用字常见度 gn 反过来算稀有度。
-// rarityBase 看最高频字 maxGn（最常见的那个字仍罕见，整名才算不常见）；
-// rarityBonus 再看最低频字 minGn（两字都罕见比只有一个字罕见更独特）。
-// 缺数据的字按 gn=0（罕见）计，与 popScore 缺字归 0 的口径一致。
+// 独特度分（0-100，越高越独特）：gn 反算稀有度。rarityBase 看最高频字 maxGn（最常见的那个字仍罕见，整名才算不常见），
+// rarityBonus 再看最低频字 minGn（两字都罕见比只有一个字罕见更独特）。缺数据的字按 gn=0 计，与 popScore 缺字归 0 的口径一致。
 export function uniqueness(name: string): number {
   const gns = [...name].map((ch) => CHARS[ch]?.gn ?? 0);
   if (gns.length === 0) return 0;
@@ -377,9 +373,8 @@ export function scoreItem(
     if (wordScore) wordDelta.push({ rule: `${wordScore > 0 ? '成词' : '未见成词依据'} · ${ev.why}`, delta: wordScore });
     if (ev.spl) wordDelta.push({ rule: `拆词 · 原句里相邻的「${ev.spl}」被剪开，只取了它两边的字`, delta: -10 });
   }
-  // 真实用名证据：只挂说明、不动分（0.23.0）。旧版给热门 realnames 加分（rn≥50 +4），
-  // 把越常见的名字推得越靠前，与独特度目标背道而驰；这里改成中性——有记录就挂一行说明（缺记录不扣），
-  // 但一律不加分，热门与冷门的真实用名在分数上不再有别。
+  // 真实用名证据：只挂说明、不动分（0.23.0）：有记录挂一行说明（缺记录不扣），一律不加分。旧版给热门名
+  // 加分（rn≥50 +4）把越常见的名字推得越靠前，与独特度目标背道而驰（防改回），热门与冷门的真实用名不再有别。
   const usageDelta: Delta[] =
     (it.rn ?? 0) >= 2 ? [{ rule: `真实用名 · 语料里 ${it.rn} 人用过（只说明，不加分）`, delta: 0 }] : [];
   // 独特度加分（0.23.0）：越独特加得越多（0-10），与 famous +8 的高基数形成制衡，
@@ -514,11 +509,9 @@ export function pairCandidates(ch: string): PairHint[] {
   return pairIndex.get(ch) ?? [];
 }
 
-// 叠字开关（redupOnly）：「只看叠字」筛的是「这两个字本身相同」这件事，两个来源都筛、不整档屏蔽。
-// 典籍侧照构建期的 redup 标记筛（它同时管着「假叠字」的剔除：以德报德→德德 这种跨位重复不进池）；
-// 真实人名档没有构建期标记——data.ts 给它 redup:false（它不领「典籍叠字」那 +3 分，也不进成词口径），
-// 所以这里按写法现算：婷婷 400 人、丹丹 371 人、晶晶 368 人这一类（146 条）留下来，
-// 非叠字的那 4,950 条照旧被开关挡住。旧行为是整档清空，把这一档里所有真叠字名一起屏蔽了。
+// 叠字开关筛「两字本身相同」，两个来源都筛、不整档屏蔽。典籍侧照构建期 redup 标记（同时剔除
+// 以德报德→德德 这类跨位假叠字）；真实人名档没有构建期标记，按写法现算（婷婷 400 人等 146 条留、
+// 4,950 条非叠字挡住；旧行为整档清空，把真叠字名一起屏蔽了）。
 export const isReduplexName = (name: string): boolean => {
   const cs = [...name];
   return cs.length === 2 && cs[0] === cs[1];
@@ -540,12 +533,10 @@ function bookUniverse(opts: Opts): (Named & { famous?: boolean; tier?: string })
   return [...books, ...real];
 }
 
-// 控件写「偏女」却只加 4 分是错的：那样偏男名照样进结果。改成真筛选。
-// 0.4.0 起三档互斥：每条名字按 genderOf 只落一档（偏男 327 / 中性 669 / 偏女 529，合计 1525），
-// 选「偏男」就不给中性与偏女名，选「中性」就不给偏男与偏女名。旧版中性名在偏男与偏女里都出现（669 条重叠），
-// 用户看到的「同一个名字在男生女生里都有」就是这么来的。
-// 筛选必须和卡片上的档位用同一份证据：只传名字会让筛选按字表、卡片按「字表＋真实语料」，
-// 结果是筛「中性」却列出偏男名。所以这里收整条条目，不许只传名字。
+// 三档互斥真筛选（0.4.0）：每条名字按 genderOf 只落一档（偏男 327 / 中性 669 / 偏女 529，合计 1525），
+// 选「偏男」就不给中性与偏女名。筛选必须与卡片用同一份证据（字表＋真实语料）：只传名字会让筛选按字表、
+// 卡片按全证据，筛「中性」却列出偏男名，所以这里收整条条目、不许只传名字。旧版只加 4 分不筛选、
+// 中性名在两档重叠 669 条（「同一个名字在男生女生里都有」），已弃。
 export function genderPass(it: Named, opts: Opts): boolean {
   if (opts.gender === 'any') return true;
   return genderOf(it.name, { n: it.rn, side: it.rs }).side === opts.gender;
@@ -727,10 +718,9 @@ export function resolveSaved(rec: { id: string; name?: string; book?: Book; titl
 
 const PER_BOOK_CAP = 4;
 
-// 换一批＝往后翻一页。发牌按分数序，同书每页最多 4 条，本页放不下的顺延到下页，
-// 所以池内每条名字都出现在且只出现在一页——翻满 pages 页不重不漏。
-// 旧做法是「取分数前 band 条再批内随机」：同书上限会把窗口外的名字永久挤掉，
-// 实测每批 12 条连换 60 批只出现过 174/463，换 200 批仍漏 6 条。
+// 换一批＝往后翻一页：发牌按分数序，同书每页最多 4 条（PER_BOOK_CAP），放不下顺延——每条名字出现在且
+// 只出现在一页，翻满 pages 页不重不漏。旧做法「取分数前 band 条再批内随机」把窗口外名字永久挤掉：
+// 实测 12 条 × 60 批只出 174/463，换 200 批仍漏 6 条。
 function paginate(ranked: Result[], count: number, respectOrder = false): Result[][] {
   // 按笔画／按常见度排序时不再套同书上限：那条上限是给「按分数」那一屏防止一本书占满用的，
   // 用户明确要按笔画看的时候再牵制一次，界面写着「按笔画排」而结果不是笔画序，就是骗人

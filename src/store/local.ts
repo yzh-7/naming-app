@@ -7,8 +7,7 @@ const SORTS: SortKey[] = ['score', 'strokes', 'popular', 'book'];
 export type FavSource = 'gen' | 'compose';
 export type FavRecord = {
   id: string;
-  // 只记「从哪儿按的」这一件不可推导的事。性别档不存：它只由用字与性别字表决定，
-  // 存下来反而会在字表换版时和界面算出来的档不一致（界面上算就好）
+  // 只记「从哪儿按的」：性别档不存——它只由用字与性别字表决定，存下来反会在字表换版时与界面算出的档不一致
   from?: FavSource;
   note?: string;
   group?: string;
@@ -42,8 +41,7 @@ const K = {
 let unavailable = false;
 export const storageUnavailable = () => unavailable;
 
-// 写入失败不只记状态，也通知订阅者：界面订阅一次，任何一次保存失败都能播报。
-// （在 effect 里同步 setState 是 React 不推荐的形状，订阅回调才是）
+// 写入失败不只记状态，也通知订阅者：界面订阅一次，任何一次保存失败都能播报（effect 里同步 setState 是 React 不推荐的形状，订阅回调才是）
 type StorageListener = () => void;
 const storageListeners = new Set<StorageListener>();
 export function subscribeStorageFailure(fn: StorageListener): () => void {
@@ -120,7 +118,7 @@ export function sanitizeFav(raw: unknown, index: number): FavRecord | null {
   if (title) rec.title = title;
   const line = str(r.line, SNAP.line);
   if (line) rec.line = line;
-  // 'real' 是合法的出处标记：真实人名档的收藏要留得住自己出自哪一档（原来只认七本典籍，这一档被丢掉）
+  // 'real' 是合法出处标记：真实人名档的收藏要留得住自己出自哪一档（原来只认七本典籍，这一档被丢）
   const book = BOOK_ORDER.find((b) => b === r.book) ?? (r.book === 'real' ? 'real' : undefined);
   if (book) rec.book = book;
   return rec;
@@ -264,7 +262,7 @@ export function sanitizeOpts(raw: unknown): Opts {
   return {
     ...DEFAULT,
     gender: pickOne<Gender>(o.gender, GENDERS) ?? DEFAULT.gender,
-    // 0.3.1 及更早的存储里没有这一项：默认「只看成词」是新开的门槛，缺字段就按新的默认走
+    // 0.3.1 及更早的存储没这一项：「只看成词」是新开的门槛，缺字段就按新默认走
     wordOnly: o.wordOnly !== false,
 
     length,
@@ -292,8 +290,7 @@ export function loadOpts(): Opts {
     return DEFAULT;
   }
 }
-// 写出去之前先过一遍与读回来同样的收敛规则：只这样读写两侧才不会分叉（今天 opts 只能来自已清洗的值，
-// 但任何新的写入口一旦漏清洗就会把超限的禁用字或非汉字写进存储，读回来才发现，等于把脏数据先落盘）。
+// 写之前先过一遍与读回同样的收敛规则，读写两侧才不分叉；今天 opts 只来自已清洗值，但任何新写入口漏清洗就会把超限/非汉字先落盘、读回来才发现。
 export const saveOpts = (o: Opts) =>
   writeItem(
     K.opts,
@@ -317,8 +314,7 @@ export const saveOpts = (o: Opts) =>
     }),
   );
 
-// 草稿只存「填到哪一步」。「随机自由组合」那个开关是当次会话的选择，原来为它存了一个没人读的字段
-// （界面上的开关其实从来没持久化过），删字段比给它接上存储更符合「如无必要，勿增实体」
+// 草稿只存「填到哪一步」：随机自由组合的开关是当次会话选择，原来为它存了个没人读的字段，删字段比接上存储更省
 export type ComposeDraft = { length: 1 | 2; chars: string[] };
 export function loadCompose(): ComposeDraft {
   const raw = readRaw(K.compose);

@@ -14,8 +14,7 @@ import { BOOK_LABEL, type AltRef, type Book, type Result } from '../engine/types
 
 const WINDOW_MAX = 28;
 
-// 「另有 N 处出处」一次全展开时最多能到 288 条（君子），一屏全是它，卡也撑得老长。
-// 默认一次给 12 处，剩下的用按钮翻页；要全看在同一区里一次展开，不藏数据。
+// 「另有 N 处出处」一次全展开最多能到 288 条（君子），会撑满一屏；默认给 12 处、剩余按钮翻页，要全看在同一区展开、不藏数据。
 const ALT_PAGE = 12;
 
 type Win = { start: number; end: number; cutLeft: boolean; cutRight: boolean };
@@ -37,7 +36,7 @@ function windowAround(line: string, from: number, to: number): Win {
   const hi = Math.min(parts.length - 1, hit + 1);
   const left = parts[lo];
   const right = parts[hi];
-  // lo/hi 已夹在 parts 的范围内；真取不到就退回整句，和上面 hit < 0 的处理一致
+  // lo/hi 已夹在 parts 范围内；取不到就退回整句，同 hit<0 的处理
   if (!left || !right) return { start: 0, end: line.length, cutLeft: false, cutRight: false };
   return { start: left.from, end: right.to, cutLeft: left.from > 0, cutRight: right.to < line.length };
 }
@@ -64,8 +63,7 @@ function sourceLabel(r: SourceRef) {
   return `《${BOOK_LABEL[r.book]}·${r.title}${r.author ? `·${r.author}` : ''}》`;
 }
 
-// 原句窗口＋那对字的高亮：主出处与「另有出处」共用这一套。传进来的是原句里的绝对下标，
-// 所以调用方怎么定位（取词段下标／产物里存的原句下标）都不影响这里画什么。
+// 原句窗口＋那对字高亮：主出处与「另有出处」共用。传进来的是原句里的绝对下标，调用方怎么定位都不影响这里画什么。
 function marks(line: string, hots: Set<number>) {
   const spanFrom = Math.min(...hots);
   const spanTo = Math.max(...hots) + 1;
@@ -210,8 +208,7 @@ export default function NameCard({
   // 按篇看：把筛选收窄到这一篇；按音看：把搜索换成这个名字的拼音（去声调）
   onTitle?: () => void;
   onSameSound?: () => void;
-  // 这一篇在当前筛选后还剩多少条（含自己）。由调用方按候选池算好传进来：
-  // 按全语料算的话，设了禁用字、性别或典籍之后按钮写 5 条、点进去只有 2 条
+  // 这一篇在当前筛选后还剩多少条（含自己），由调用方按候选池算好传进来：按全语料算的话，设了禁用字/性别/典籍后按钮写 5 条、点进去只有 2 条。
   sameTitle?: number;
 }) {
   // 翻页状态跟着这条候选走：换了卡就回到第一页（组件在收藏页那处没有 key，靠这个兜住）
@@ -219,9 +216,8 @@ export default function NameCard({
   // 翻页状态：调用方给每张卡都带 key={r.id}，换卡自然重挂载，所以这里只需要记住翻到多少处
   const [altShown, setAltShown] = useState(ALT_PAGE);
   const moreRef = useRef<HTMLLIElement>(null);
-  // 翻页后那一行里的按钮可能被换掉（翻到尽头就只剩「只留前 12 处」）：点了之后焦点不许掉回页头。
-  // 移交焦点要等 DOM 更新完（effect 里），用 requestAnimationFrame 不可靠——React 的提交可能排在 rAF 之后，
-  // 那时按下的按钮还在、指过去随即被换掉，浏览器里焦点仍落到 body（实测如此）。
+  // 翻页后按钮可能被换掉（翻到尽头只剩「只留前 12 处」），点了之后焦点不许掉回页头。
+  // 移交焦点要等 DOM 更新完：requestAnimationFrame 不可靠——React 提交可能排在 rAF 之后，那时焦点仍落 body（实测如此）。
   const handOffFocus = useRef(false);
   const pageTo = (shown: number) => {
     handOffFocus.current = true;
@@ -292,7 +288,6 @@ export default function NameCard({
 
   return (
     <article className="card">
-      {/* 第一层：名字本体（衬线放大）＋ 分数合计 ＋ 读音 ＋ 性别倾向 */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
           <h3 className="font-serif text-name text-ink sm:text-name-lg">{r.full}</h3>
@@ -307,7 +302,7 @@ export default function NameCard({
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
-          {/* 已收藏是设备状态，不是名字本身的属性：常驻在名字旁边，打印时不出现 */}
+          {/* 已收藏是设备状态（非名字属性）：常驻名字旁，打印时不出现 */}
           {fav && (
             <span className="chip chip-accent no-print" title="这条已经在你本机的收藏里">
               已收藏
@@ -332,14 +327,12 @@ export default function NameCard({
       </div>
       <p className="mt-0.5 text-meta tabular-nums text-ink-3">{r.readings.join(' ') || '读音留白'}</p>
 
-      {/* 第二层：出处常驻。这本应用的核心凭据就是那句原文，它不该在折叠里——
-          原句与今译直接给，书·篇与取词段做小字 */}
+      {/* 出处常驻：核心凭据就是那句原文，不该在折叠里——原句与今译直接给，书·篇与取词段做小字 */}
       <div data-block="source" className="mt-2.5 border-t border-line pt-2.5">
         <Source r={r} />
       </div>
 
-      {/* 另有几处出处：语料里同一个名字往往不止一处能核对到（0.14.0）。默认折叠——
-          卡上常驻的仍是主出处那一句，这一区是把「还有几处」如实列出来，不抢主句的位置 */}
+      {/* 另有几处出处：同一名字常不止一处可核对。默认折叠——卡上常驻的是主出处那句，此区如实列「还有几处」，不抢主句位置 */}
       {alts.length > 0 && (
         <details
           data-block="alts"
@@ -382,8 +375,7 @@ export default function NameCard({
         </details>
       )}
 
-      {/* 第三层：事实（字义 / 字形 / 常见度 / 多音 / 部首 / 小名）统一成「标签 + 值」两列，
-          不再是十几个颜色各异的小胶囊 */}
+      {/* 事实（字义/字形/常见度/多音/部首/小名）统一成「标签 + 值」两列 */}
       {(gloss.length > 0 || shapeShown || poly.length > 0 || pop.lead || rad.length > 0 || nns.length > 0) && (
         <dl className="meta-row mt-2.5">
           {gloss.length > 0 && (
@@ -486,7 +478,6 @@ export default function NameCard({
         </dl>
       )}
 
-      {/* 第四层：只有需要提醒时才出现的警示 */}
       {(marked.length > 0 || shadow.length > 0 || rev.length > 0) && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {marked.map((f) => (
@@ -507,7 +498,6 @@ export default function NameCard({
         </div>
       )}
 
-      {/* 分数明细：默认折叠 */}
       <details data-block="score" className="mt-3 text-meta text-ink-2 no-print">
         <summary className="flex min-h-11 cursor-pointer select-none items-center text-ink-3 hover:text-ink lg:min-h-8">
           分数明细
