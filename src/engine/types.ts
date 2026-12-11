@@ -1,7 +1,7 @@
 // 七本典籍是真出处；`real` 不是典籍，是「来源」维度上的另一档（真实姓名语料里真有人用过的名字），
 // 它进 `Book` 只为了让出处标签、CSV、排序这些按 book 走的地方不用各写一套分支。
 export type CorpusBook = 'shijing' | 'chuci' | 'lunyu' | 'shuimo' | 'song300' | 'daofa' | 'yuefu';
-export type Book = CorpusBook | 'real';
+export type Book = CorpusBook | 'real' | 'compose';
 
 export type CharInfo = {
   py: string[];
@@ -218,6 +218,7 @@ export const BOOK_LABEL: Record<Book, string> = {
   daofa: '道法',
   yuefu: '乐府',
   real: '真实人名', // 不是典籍：见 Book 的注释
+  compose: '自选组合', // 自选页的无出处组合（0.26.0）：不进典籍排序，展示文案用「自选组合」
 };
 
 export const BOOK_LABEL_REAL = '真实人名';
@@ -225,7 +226,7 @@ export const BOOK_LABEL_REAL = '真实人名';
 export const BOOK_ORDER: CorpusBook[] = ['shijing', 'chuci', 'lunyu', 'shuimo', 'song300', 'daofa', 'yuefu'];
 // 文案里凡是要报「几本典籍」的都用它，加书时不再漏改
 export const BOOK_COUNT = BOOK_ORDER.length;
-export const bookOrdinal = (b: Book) => (b === 'real' ? BOOK_ORDER.length : BOOK_ORDER.indexOf(b));
+export const bookOrdinal = (b: Book) => (b === 'real' || b === 'compose' ? BOOK_ORDER.length : BOOK_ORDER.indexOf(b));
 
 /** 来源：典籍出处、真实姓名语料，或两者都看 */
 export type Source = 'all' | 'book' | 'real';

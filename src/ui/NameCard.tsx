@@ -10,7 +10,7 @@ import {
   shapeTags,
   wordEvidence,
 } from '../engine/name';
-import { BOOK_LABEL, type AltRef, type Book, type Result } from '../engine/types';
+import { BOOK_COUNT, BOOK_LABEL, type AltRef, type Book, type Result } from '../engine/types';
 
 const WINDOW_MAX = 28;
 
@@ -60,6 +60,8 @@ export type SourceRef = {
 function sourceLabel(r: SourceRef) {
   // 真实人名档没有典籍可引，出处那一行直说它是什么，不装作有出处
   if (r.book === 'real') return `真实人名 · 语料里 ${r.rn ?? 0} 人用过（非典籍出处）`;
+  // 自选组合（0.26.0）：自由搭配没有典籍原句，直说「无原句可引」，不装作有出处
+  if (r.book === 'compose') return '自选组合 · 典籍未见此搭配（无原句可引）';
   return `《${BOOK_LABEL[r.book]}·${r.title}${r.author ? `·${r.author}` : ''}》`;
 }
 
@@ -148,6 +150,17 @@ export function Source({ r }: { r: SourceRef }) {
           这条不是典籍出处。它来自 120 万条真实姓名语料：「{r.name ?? ''}」这个双字名在语料里出现过 {r.rn ?? 0}{' '}
           次，上游把它标注为
           {side}。它证明有人这么叫过，不证明这个名字有典籍来源；成词与否不适用于它，用字与读音仍按其他标签看。
+        </p>
+      </div>
+    );
+  }
+  // 自选组合（0.26.0）：没有原句可引，出处区直说这是自选页收藏，别拿空 line/seg 去高亮（会渲染出空壳）
+  if (r.book === 'compose') {
+    return (
+      <div>
+        <p className="font-serif text-glyph leading-6 text-ink-2">自选组合 · {r.name}</p>
+        <p className="mt-2 border-l-2 border-line pl-2 text-body leading-6 text-ink-2">
+          这条在自选页收藏。{BOOK_COUNT} 本典籍里没有「{r.name}」这个搭配的原句，无出处可引；用字与读音仍按其他标签看。
         </p>
       </div>
     );
@@ -257,8 +270,8 @@ export default function NameCard({
 
   // 成词证据也常驻卡片：用户问「这名字是不是硬凑的」，答案就这两个字在语料里挨没挨着
   const evChip = useMemo(() => {
-    // 真实人名档不参与成词口径：它不是从原句里取字取出来的，挂「未见成词依据」是把它误归类
-    if (r.book === 'real') return null;
+    // 真实人名档 / 自选组合（0.26.0）都不参与成词口径：没有「从原句取字」这件事，挂「未见成词依据」是误归类
+    if (r.book === 'real' || r.book === 'compose') return null;
     const ev = wordEvidence(r as unknown as { a?: number; w?: number; redup?: boolean; spl?: string; char?: string });
     if (ev.tier === 'single') return null;
     const text =

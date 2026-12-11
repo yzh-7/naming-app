@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import Compose, { charList } from './Compose';
 import { DEFAULT_OPTS } from '../store/local';
-import { composeName, findCombo, L0_CHARS } from '../engine/name';
+import { composeFavId, composeFavResult, composeName, findCombo, L0_CHARS } from '../engine/name';
 import { CHARS } from '../engine/data';
 import { at, one } from '../testing';
 
@@ -56,14 +56,41 @@ describe('自选页', () => {
     expect(at(p.onFav.mock.calls, 0, 'onFav 的调用记录')[0].full).toBe('苏子归');
   });
 
-  it('无出处的组合明说没有出处，且不给收藏入口', () => {
+  it('无出处的组合明说没有出处（但收藏入口现在也给，0.26.0）', () => {
     const p = { ...baseProps(), surname: '苏' };
     render(<Compose {...p} />);
     pickChar(1, '龙');
     pickChar(2, '凤');
     expect(screen.getByText(/没有「龙凤」这个搭配的出处/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '收藏' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收藏' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '分享卡' })).toBeInTheDocument();
+  });
+
+  it('无出处的组合也能收藏：回调交回 composeFav 结果（book compose + 自选页算出的读音）', () => {
+    const p = { ...baseProps(), surname: '苏' };
+    render(<Compose {...p} />);
+    pickChar(1, '龙');
+    pickChar(2, '凤');
+    fireEvent.click(screen.getByRole('button', { name: '收藏' }));
+    expect(p.onFav).toHaveBeenCalledOnce();
+    const arg = at(p.onFav.mock.calls, 0, 'onFav 的调用记录')[0];
+    expect(arg.name).toBe('龙凤');
+    expect(arg.book).toBe('compose');
+    expect(arg.full).toBe('苏龙凤');
+    expect(arg.id).toBe(composeFavId('龙凤'));
+    // 交回的读音与 composeFavResult 一致（自选页算的那份，非语料回查）
+    const cfr = composeFavResult('苏', composeName('苏', '龙凤', 0), { ...DEFAULT_OPTS, exclude: [] }, 0);
+    expect(arg.readings).toEqual(cfr.readings);
+  });
+
+  it('无出处组合已收藏时按钮写成「已收藏」，再点取消（c: id 幂等）', () => {
+    const p = { ...baseProps(), surname: '苏', fav: new Set<string>([composeFavId('龙凤')]) };
+    render(<Compose {...p} />);
+    pickChar(1, '龙');
+    pickChar(2, '凤');
+    const btn = screen.getByRole('button', { name: '已收藏' });
+    expect(btn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: '收藏' })).not.toBeInTheDocument();
   });
 
   it('非名用字表的字仍可使用，但标注出来', () => {

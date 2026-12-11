@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   charFacts,
   cleanSurname,
+  composeFavResult,
   composeName,
   findCombo,
   findItem,
@@ -85,6 +86,9 @@ export default function Compose({
   const source = useMemo(() => (ready ? findCombo(name) : null), [ready, name]);
   const sourceItem = source ? findItem(source.id) : null;
   const scored = sourceItem ? scoreItem(sur, sourceItem, opts, reading) : null;
+  // 无出处组合（0.26.0）：有出处走语料计分；没有出处按快照现算成合成条目。收藏按钮对两档都开放（自选档恒可收藏）
+  const composeFav = composed && !scored ? composeFavResult(sur, composed, opts, reading) : null;
+  const favTarget = scored ?? composeFav;
 
   const facts = chars.filter(Boolean).map(charFacts);
   const shape = ready ? shapeTags(name) : null;
@@ -404,13 +408,13 @@ export default function Compose({
           )}
 
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            {scored && (
+            {favTarget && (
               <button
-                onClick={() => onFav(scored)}
-                aria-pressed={fav.has(scored.id)}
-                className={fav.has(scored.id) ? 'btn btn-on' : 'btn'}
+                onClick={() => onFav(favTarget)}
+                aria-pressed={fav.has(favTarget.id)}
+                className={fav.has(favTarget.id) ? 'btn btn-on' : 'btn'}
               >
-                {fav.has(scored.id) ? '已收藏' : '收藏'}
+                {fav.has(favTarget.id) ? '已收藏' : '收藏'}
               </button>
             )}
             <button
@@ -429,7 +433,6 @@ export default function Compose({
             >
               复制信息
             </button>
-            {!scored && <span className="text-meta text-ink-3">无出处的组合不进收藏（收藏按出处条目定位）</span>}
           </div>
         </section>
       )}

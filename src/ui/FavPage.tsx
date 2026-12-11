@@ -541,9 +541,9 @@ function Compare({ pairs }: { pairs: Pair[] }) {
       },
     ],
     ['用字常见度', (p) => popularity(p.r.name).band],
-    ['出处', (p) => `《${BOOK_LABEL[p.r.book]}·${p.r.title}》`],
-    ['原句', (p) => p.r.line],
-    ['今译', (p) => lineGlossOf(p.r)],
+    ['出处', (p) => (p.r.book === 'compose' ? '自选组合（无典籍出处）' : `《${BOOK_LABEL[p.r.book]}·${p.r.title}》`)],
+    ['原句', (p) => (p.r.book === 'compose' ? '—' : p.r.line)],
+    ['今译', (p) => (p.r.book === 'compose' ? '—' : lineGlossOf(p.r))],
     ['备注', (p) => p.rec.note ?? ''],
   ];
   return (

@@ -368,7 +368,8 @@ export function scoreItem(
   const ev = wordEvidence(it as unknown as WordFacts);
   const wordDelta: Delta[] = [];
   // 真实人名档不参与成词/拆词计分：它没有「从原句取字」这件事，成词证据对它既不是加分项也不是减分项
-  if (it.book !== 'real') {
+  // 自选组合（0.26.0）同理：自由搭配没有「典籍原句」可取词，成词/拆词对它不适用（同 real 档口径）
+  if (it.book !== 'real' && it.book !== 'compose') {
     const wordScore = wordBonus(ev);
     if (wordScore) wordDelta.push({ rule: `${wordScore > 0 ? '成词' : '未见成词依据'} · ${ev.why}`, delta: wordScore });
     if (ev.spl) wordDelta.push({ rule: `拆词 · 原句里相邻的「${ev.spl}」被剪开，只取了它两边的字`, delta: -10 });
@@ -699,10 +700,48 @@ export function sameSoundPeers(name: string, limit = 6): Peer[] {
   return out;
 }
 
+// 自选页无出处组合的收藏（0.26.0）：给合成一个 c: 前缀的 id（繁简归一、不碰拼音——同音异写会被按 id 去重丢数据），
+// 与语料条目的 B…/S_B…/RN_… id 命名空间互不重叠。收藏时只存全名＋读音快照，回查时按快照还原成合成条目，
+// 不走语料回查，也不进 favLost（只有快照缺名那种坏记录才会落 favLost，命中面不扩大）。
+export const composeFavId = (name: string) => `c:${toSimplified(name)}`;
+
+// 合成一条自选条目：出处字段全空、lg 记 -1（没有原句可引），tier 按用字 L0 事实诚实给——
+// 全 L0 给 'B'（吃静态项的 +20），含非 L0 字给 'C'（不送 +20）；自选叠字也不送「典籍叠字 +3」（那是语料事实）。
+export function composeFavItem(name: string): Named & { famous?: boolean; tier?: string } {
+  const allL0 = [...name].every((ch) => !!CHARS[ch]?.l0);
+  return {
+    id: composeFavId(name),
+    name,
+    book: 'compose',
+    title: '',
+    author: '',
+    line: '',
+    seg: '',
+    foot: 0,
+    gap: 0,
+    strict: false,
+    redup: false,
+    lg: -1,
+    tier: allL0 ? 'B' : 'C',
+  };
+}
+
+// 用自选条目现算一个 Result：读音走 composeName 的现算口径（与生成页一致），分数按上面构造器诚实给。
+export const composeFavResult = (sur: string, c: Composed, opts: Opts, surReading: number): Result =>
+  scoreItem(sur, composeFavItem(c.name), opts, surReading);
+
 // 收藏条目的解析：先按 id；id 找不到时按卡片上记下的名字＋出处回退（旧版本 id 口径不同时会走到这里）。
 // by 说明是哪条路走通的，界面据此决定要不要标「按名字对上的」。
-export type SavedMatch = { item: (Named & { famous?: boolean; tier?: string }) | null; by: 'id' | 'name' | null };
+export type SavedMatch = {
+  item: (Named & { famous?: boolean; tier?: string }) | null;
+  by: 'id' | 'name' | 'compose' | null;
+};
 export function resolveSaved(rec: { id: string; name?: string; book?: Book; title?: string }): SavedMatch {
+  // c: 自选条目必须最先判（早于 findItem/名字回退）：同名的语料条目存在时，名字回退会「找回」一个带出处的条目，
+  // 与「无出处」语义矛盾。合成条目按快照的名字直接还原，不进语料、也不扩 favLost。
+  if (rec.id.startsWith('c:')) {
+    return rec.name ? { item: composeFavItem(rec.name), by: 'compose' } : { item: null, by: null };
+  }
   const byId = findItem(rec.id);
   if (byId) return { item: byId, by: 'id' };
   if (rec.name) {

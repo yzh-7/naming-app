@@ -119,7 +119,9 @@ export function sanitizeFav(raw: unknown, index: number): FavRecord | null {
   const line = str(r.line, SNAP.line);
   if (line) rec.line = line;
   // 'real' 是合法出处标记：真实人名档的收藏要留得住自己出自哪一档（原来只认七本典籍，这一档被丢）
-  const book = BOOK_ORDER.find((b) => b === r.book) ?? (r.book === 'real' ? 'real' : undefined);
+  // 'compose' 同理（0.26.0）：自选页无出处组合的收藏要留得住「出自自选页」这一档
+  const book =
+    BOOK_ORDER.find((b) => b === r.book) ?? (r.book === 'real' ? 'real' : r.book === 'compose' ? 'compose' : undefined);
   if (book) rec.book = book;
   return rec;
 }

@@ -38,23 +38,27 @@ export function candidateRow(r: Result): CandidateRow {
       r.gender.side === 'n' ? '中性' : `${r.gender.strong ? '' : '疑似'}${r.gender.side === 'f' ? '偏女' : '偏男'}`,
     ...candidateQuality(r),
     // 卡片上「另有 N 处出处」那一区的同一口径：只数条数，不把那些原句与今译塞进表里（1,677 条原文做导出没必要）
-    altCount: r.book === 'real' ? '' : (r.alts?.length ?? 0),
+    // 真实人名档与自选组合（0.26.0）没有典籍出处，这一列留空而不是写 0（写 0 会让它看起来像「查过典籍、只有一处」）
+    altCount: r.book === 'real' || r.book === 'compose' ? '' : (r.alts?.length ?? 0),
   };
 }
 
 // 成词依据与拆词：卡片上那两个标签的同一套口径写进导出，用户在表格里也能只留「有依据的」那一档
 export function candidateQuality(r: Result): { word: string; split: string; usage: string } {
   const ev = wordEvidence(r as unknown as { a?: number; w?: number; redup?: boolean; spl?: string; char?: string });
+  // 自选组合（0.26.0）没有「典籍原句」可取词，成词/拆词对它不适用（只守 compose，不动 real 档既有口径）
   const word =
-    ev.tier === 'attested'
-      ? `语料内相邻 ${ev.a} 次`
-      : ev.tier === 'modern'
-        ? `现代词表收录（词频 ${ev.w}）`
-        : ev.tier === 'redup'
-          ? '典籍叠字'
-          : ev.tier === 'single'
-            ? '单字名不适用'
-            : '未见依据';
+    r.book === 'compose'
+      ? '不适用（无典籍原句）'
+      : ev.tier === 'attested'
+        ? `语料内相邻 ${ev.a} 次`
+        : ev.tier === 'modern'
+          ? `现代词表收录（词频 ${ev.w}）`
+          : ev.tier === 'redup'
+            ? '典籍叠字'
+            : ev.tier === 'single'
+              ? '单字名不适用'
+              : '未见依据';
   return { word, split: ev.spl, usage: (r.rn ?? 0) >= 2 ? String(r.rn) : '' };
 }
 

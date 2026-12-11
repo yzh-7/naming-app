@@ -29,6 +29,19 @@ describe('导入解析', () => {
     expect(res.state.favorites[0]).toEqual(fav[0]);
     expect(res.state.blocklist).toEqual(['y']);
   });
+  it('含 c: 自选收藏（0.26.0）的导出→解析往返：book/from/id 不丢', () => {
+    const fav: FavRecord[] = [
+      { id: 'c:龙凤', name: '龙凤', book: 'compose', from: 'compose', ts: 2 },
+      { id: 'x', name: '清婉', book: 'shijing', title: '野有死麕', line: '野有死麕，白茅包之', ts: 1 },
+    ];
+    const st = buildState({ surname: '苏', reading: 1, opts: baseOpts(), favorites: fav, blocklist: [] });
+    const res = parseState(serialize(st));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.state.favorites[0], 'c: 条目原样回来').toEqual(fav[0]);
+    expect(res.state.favorites[0]).toMatchObject({ id: 'c:龙凤', book: 'compose', from: 'compose' });
+    expect(res.state.favorites[1]).toMatchObject({ id: 'x', book: 'shijing' });
+  });
   it('失败分三种：读不出 JSON / 不是本应用的文件 / 没有可导入的东西', () => {
     expect(parseState('not json')).toEqual({ ok: false, error: 'json' });
     expect(parseState('[1,2,3]')).toEqual({ ok: false, error: 'json' });

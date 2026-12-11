@@ -54,7 +54,8 @@ test('自选页：选字后给出出处与今译，无出处的组合明说没�
   await page.getByLabel('第 1 字搜索').fill('龙凤');
   await page.getByRole('button', { name: '直接使用「龙凤」' }).click();
   await expect(page.getByText(/没有「龙凤」这个搭配的出处/)).toBeVisible();
-  await expect(page.getByRole('button', { name: '收藏' })).toHaveCount(0);
+  // 0.26.0：无出处的组合也能收藏（不再硬拦在收藏外），收藏入口照常给
+  await expect(page.getByRole('button', { name: '收藏' })).toBeVisible();
   await expect(page.getByRole('button', { name: '分享卡' })).toBeVisible();
 });
 

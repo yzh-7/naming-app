@@ -4,6 +4,9 @@ import {
   charFacts,
   cleanSurname,
   composeName,
+  composeFavId,
+  composeFavItem,
+  composeFavResult,
   findCombo,
   findItem,
   genderOf,
@@ -27,6 +30,7 @@ import {
   popularity,
   radicalTags,
   readings,
+  resolveSaved,
   scoreItem,
   searchText,
   shapeTags,
@@ -1118,5 +1122,73 @@ describe('真实人名档（第二个来源）', () => {
     expect(POOL_TITLES.length).toBeGreaterThan(10);
     const titles = plan('袁', opts({ wordOnly: false, source: 'real', title: '小明' }), 0, 0).page;
     expect(titles.length).toBe(0);
+  });
+});
+
+describe('自选页无出处组合的收藏（0.26.0）', () => {
+  // 龙凤：两字都在名用字表 L0（tier B，吃 +20）；文安：两字都不在 L0（tier C，不送 +20）。两者典籍里都查无搭配。
+  const B_NAME = '龙凤';
+  const C_NAME = '文安';
+  const noSource = (n: string) => `用例前提：${n} 在典籍里查无搭配`;
+  it('composeFavId：c: 前缀＋繁简归一，不撞语料 B…/S_B…/RN_… id 命名空间', () => {
+    expect(findCombo(B_NAME), noSource(B_NAME)).toBeNull();
+    expect(findCombo(C_NAME), noSource(C_NAME)).toBeNull();
+    expect(composeFavId(B_NAME)).toBe('c:龙凤');
+    // 繁简归一：繁体输入给出同一 id（不碰拼音——同音异写会按 id 去重丢数据）
+    expect(composeFavId('鳳凰')).toBe(composeFavId('凤凰'));
+    const corpusIds = [...POOL, ...SINGLES, ...REAL_ITEMS].map((x) => x.id);
+    expect(corpusIds.some((x) => x.startsWith('c:'))).toBe(false);
+    expect(composeFavItem(B_NAME).id).toBe(composeFavId(B_NAME));
+  });
+
+  it('composeFavItem：全 L0 名 tier B、含非 L0 字 tier C；出处字段全空、lg -1', () => {
+    const b = composeFavItem(B_NAME);
+    const c = composeFavItem(C_NAME);
+    expect(b.tier).toBe('B');
+    expect(c.tier).toBe('C');
+    for (const it of [b, c]) {
+      expect(it.book).toBe('compose');
+      expect(it.title).toBe('');
+      expect(it.line).toBe('');
+      expect(it.seg).toBe('');
+      expect(it.lg).toBe(-1);
+      expect(it.redup).toBe(false);
+      expect(it.gap).toBe(0);
+    }
+  });
+
+  it('composeFavResult：full/readings 与 composeName 一致，无「未见成词依据」，L0 名吃 +20、非 L0 名不吃', () => {
+    const composed = composeName('苏', B_NAME, 0);
+    const rB = composeFavResult('苏', composed, opts(), 0);
+    expect(rB.full).toBe(composed.full);
+    expect(rB.readings).toEqual(composed.readings);
+    expect(rB.deltas.some((d) => d.rule.startsWith('未见成词依据'))).toBe(false);
+    expect(rB.deltas.some((d) => d.delta === 20 && d.rule.includes('名用字表 L0'))).toBe(true);
+
+    const composedC = composeName('苏', C_NAME, 0);
+    const rC = composeFavResult('苏', composedC, opts(), 0);
+    expect(rC.readings).toEqual(composedC.readings);
+    expect(rC.deltas.some((d) => d.rule.startsWith('未见成词依据'))).toBe(false);
+    expect(rC.deltas.some((d) => d.delta === 20 && d.rule.includes('名用字表 L0'))).toBe(false);
+  });
+
+  it('resolveSaved：c: id 有 name 走 by:compose 快照还原；无 name 落 null（不进 favLost 扩大面）', () => {
+    const hit = resolveSaved({ id: composeFavId(B_NAME), name: B_NAME });
+    expect(hit.by).toBe('compose');
+    expect(hit.item?.book).toBe('compose');
+    expect(hit.item?.name).toBe(B_NAME);
+    const noName = resolveSaved({ id: composeFavId(C_NAME) });
+    expect(noName.item).toBeNull();
+    expect(noName.by).toBe(null);
+  });
+
+  it('resolveSaved 语料 id 路径回归：by id / by name 行为不变', () => {
+    const it = one(POOL, '语料首条');
+    expect(resolveSaved({ id: it.id, name: it.name, book: it.book, title: it.title }).by).toBe('id');
+    // id 被换掉、只剩名字＋出处：精确匹配（name+book+title）走 by:name 回退，找回的仍是有出处的语料条目
+    const byName = resolveSaved({ id: '不存在的 id', name: it.name, book: it.book, title: it.title });
+    expect(byName.by).toBe('name');
+    expect(byName.item?.name).toBe(it.name);
+    expect(byName.item?.book).toBe(it.book);
   });
 });

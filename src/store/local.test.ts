@@ -77,6 +77,26 @@ describe('收藏：新增 / 删除 / 更新 / 去重', () => {
     localStorage.setItem(K.fav, 'not json');
     expect(loadFavorites()).toEqual([]);
   });
+  it('无出处组合（0.26.0）：c: id 加 book compose 的快照原样保留，同 c: id 幂等去重', () => {
+    addFavorite('c:文安', { book: 'compose', name: '文安', from: 'compose' });
+    addFavorite('c:文安', { book: 'compose', name: '文安', from: 'compose' });
+    const l = loadFavorites();
+    expect(l.map((r) => r.id)).toEqual(['c:文安']);
+    expect(l[0]).toMatchObject({ id: 'c:文安', book: 'compose', name: '文安', from: 'compose' });
+  });
+  it('loadFavorites 读回 c: 记录：book compose 保留、同 c: id 去重（旧格式升级回归不受影响）', () => {
+    localStorage.setItem(
+      K.fav,
+      JSON.stringify([
+        { id: 'c:龙凤', book: 'compose', name: '龙凤', from: 'compose', ts: 5 },
+        { id: 'c:龙凤' },
+        'bare-string',
+      ]),
+    );
+    const l = loadFavorites();
+    expect(l.map((r) => r.id)).toEqual(['c:龙凤', 'bare-string']);
+    expect(l[0]).toMatchObject({ id: 'c:龙凤', book: 'compose', name: '龙凤', from: 'compose', ts: 5 });
+  });
 });
 
 describe('拉黑名单', () => {

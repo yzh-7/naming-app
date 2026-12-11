@@ -40,7 +40,8 @@ export function resultSummary(r: ShareName) {
     r.book && r.title && `出处：《${BOOK_LABEL[r.book]}·${r.title}${r.author ? `·${r.author}` : ''}》`,
     r.line && `原句：${r.line}`,
     r.line && r.lg != null && `今译：${lineGlossOf({ lg: r.lg })}`,
-    !r.book && `出处：${BOOK_COUNT} 本典籍中未见此搭配（自选组合）`,
+    // 无出处：纯 ShareName（自选页「复制信息/分享卡」不带 book）与自选组合条目（book:'compose'，空 title/line）都走这一支
+    (!r.book || r.book === 'compose') && `出处：${BOOK_COUNT} 本典籍中未见此搭配（自选组合）`,
     sh.strokes > 0 &&
       `字形：${sh.chars.map((c) => `${c.ch}${c.sx ?? ''}${c.st ? c.st + '画' : ''}`).join(' ')}（共 ${sh.strokes} 画）`,
     `用字常见度：${pop.band}（依据 114 万真实姓名用字频次估算）`,
@@ -248,7 +249,11 @@ export function renderListCard(
     ctx.fillText(`${r.readings.join(' ')}  ·  ${r.total} 分`, 110, y + 62);
     ctx.fillStyle = '#7a8699';
     ctx.font = `400 24px ${SANS}`;
-    ctx.fillText(`《${BOOK_LABEL[r.book]}·${r.title}》  ${r.line}`, 110, y + 96);
+    ctx.fillText(
+      r.book === 'compose' ? '自选组合（无典籍出处）' : `《${BOOK_LABEL[r.book]}·${r.title}》  ${r.line}`,
+      110,
+      y + 96,
+    );
     const gloss = [...new Set([...r.name])]
       .map((ch) => (glossOf(ch) ? `${ch}·${glossOf(ch)}` : ''))
       .filter(Boolean)

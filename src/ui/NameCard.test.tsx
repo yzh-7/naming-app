@@ -2,7 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import candidatesRaw from '../data/candidates.json';
 import NameCard, { Source } from './NameCard';
-import { genderOf, scoreItem, findItem, glossOf, lineGlossOf, sameSoundPeers, shapeTags } from '../engine/name';
+import {
+  genderOf,
+  scoreItem,
+  findItem,
+  glossOf,
+  lineGlossOf,
+  sameSoundPeers,
+  shapeTags,
+  composeFavItem,
+} from '../engine/name';
 import { POOL, REAL_ITEMS } from '../engine/data';
 import { BOOK_LABEL, BOOK_ORDER, type Opts, type Result } from '../engine/types';
 import { one } from '../testing';
@@ -600,5 +609,28 @@ describe('另有 N 处出处的分页（0.17.0）', () => {
     fireEvent.click(within(box).getByRole('button', { name: /全部展开/ }));
     expect(src.textContent, '展开多少处都不许改动常驻的主出处').toBe(before);
     expect(box.querySelector('summary')!.textContent!.trim(), '标题里的处数不随翻页变').toBe(summary);
+  });
+});
+
+describe('自选组合档（0.26.0）的出处行', () => {
+  it('没有原句可引：出处区直说这是自选页收藏，不挂成词口径的「未见成词依据」chip', () => {
+    const cr = scoreItem('苏', composeFavItem('龙凤'), opts, 0);
+    expect(cr.book, '前置：合成档的 book 应是 compose').toBe('compose');
+    const { container } = render(<NameCard r={cr} fav={false} blocked={false} onFav={() => {}} onBlock={() => {}} />);
+    const source = container.querySelector('[data-block="source"]')!;
+    expect(source.textContent).toContain('自选组合 · 龙凤');
+    expect(source.textContent).toContain('这条在自选页收藏');
+    expect(source.textContent).toContain('无出处可引');
+    // 不拿空 line/seg 去高亮：没有「取词段」那一行
+    expect(source.textContent).not.toContain('取词段「');
+    // evChip 对 compose 返回 null：不出现「未见成词依据」
+    expect(container.textContent).not.toContain('未见成词依据');
+  });
+
+  it('全 L0 名（龙凤）吃 +20「两字同在名用字表 L0」；非 L0 名（文安）不吃', () => {
+    const rB = scoreItem('苏', composeFavItem('龙凤'), opts, 0);
+    expect(rB.deltas.some((d) => d.delta === 20 && d.rule.includes('名用字表 L0'))).toBe(true);
+    const rC = scoreItem('苏', composeFavItem('文安'), opts, 0);
+    expect(rC.deltas.some((d) => d.delta === 20 && d.rule.includes('名用字表 L0'))).toBe(false);
   });
 });
