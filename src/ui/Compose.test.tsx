@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import Compose from './Compose';
+import Compose, { charList } from './Compose';
 import { DEFAULT_OPTS } from '../store/local';
-import { composeName, findCombo } from '../engine/name';
+import { composeName, findCombo, L0_CHARS } from '../engine/name';
+import { CHARS } from '../engine/data';
 import { at, one } from '../testing';
 
 const baseProps = () => ({
@@ -233,15 +234,17 @@ describe('自选页', () => {
     expect(screen.getByLabelText('选择第 2 字：子')).toBeInTheDocument();
   });
 
-  it('搜不到字时说明为什么搜不到；「仅名用字表」开关换了，说法也跟着换', () => {
+  it('搜不到字时说明为什么：搜索恒在全字表，「仅名用字表」开关只改无搜索词时的列档', () => {
     const p = { ...baseProps(), surname: '苏' };
     render(<Compose {...p} />);
     fireEvent.click(screen.getByLabelText('选择第 1 字'));
+    // 龘 不在 8,105 字表里：无论开关哪一档都搜不到，说法不再随开关变
     fireEvent.change(screen.getByLabelText('第 1 字搜索'), { target: { value: '龘' } });
     expect(screen.getByText(/没有匹配的字：「龘」/)).toBeInTheDocument();
-    expect(screen.getByText(/当前只列名用字表内的字/)).toBeInTheDocument();
+    expect(screen.getByText(/搜索始终在全字表（8,105 字）上进行/)).toBeInTheDocument();
+    expect(screen.getByText(/「仅名用字表」开关只改变没有搜索词时列出的那一档/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '仅名用字表' }));
-    expect(screen.getByText(/这个字表里没有这样的字/)).toBeInTheDocument();
+    expect(screen.getByText(/没有匹配的字：「龘」/)).toBeInTheDocument();
   });
 
   it('无出处的组合也能分享与复制，交回的是自选页算出来的读音', () => {
@@ -299,5 +302,115 @@ describe('自选页', () => {
     const btn = screen.getByRole('button', { name: '已收藏' });
     expect(btn).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: '收藏' })).not.toBeInTheDocument();
+  });
+});
+
+describe('0.25.0 自选页字选择器搜索覆盖全字表（与「仅名用字表」开关解耦）', () => {
+  const freqDescOrder = (list: string[]) =>
+    [...list].sort((a, b) => (CHARS[b]?.gn ?? 0) - (CHARS[a]?.gn ?? 0) || (a < b ? -1 : 1));
+
+  it('开关打开时拼音前缀搜全字表：yun 命中 云／昀／匀', () => {
+    expect(charList('yun', true)).toEqual(expect.arrayContaining(['云', '昀', '匀']));
+  });
+
+  it('界面层：默认（开关开）输入 yun，候选字网格出现 云／昀／匀，点一下可填入', () => {
+    const p = { ...baseProps(), surname: '苏' };
+    render(<Compose {...p} />);
+    fireEvent.click(screen.getByLabelText('选择第 1 字'));
+    fireEvent.change(screen.getByLabelText('第 1 字搜索'), { target: { value: 'yun' } });
+    const grid = screen.getByRole('group', { name: '候选字' });
+    for (const ch of ['云', '昀', '匀']) {
+      expect(within(grid).getByRole('button', { name: ch }), `yun 应命中「${ch}」`).toBeInTheDocument();
+    }
+    fireEvent.click(within(grid).getByRole('button', { name: '云' }));
+    expect(screen.getByLabelText('选择第 1 字：云')).toBeInTheDocument();
+  });
+
+  it('有搜索词时结果与开关无关：开／关两档同列', () => {
+    expect(charList('wen', true)).toEqual(charList('wen', false));
+    expect(charList('zhi', true)).toEqual(charList('zhi', false));
+    expect(charList('文', true)).toEqual(charList('文', false));
+  });
+
+  it('单个不在名用字表的常用字（文）开关开也能按字精确找到，选后标注「不在名用字表」', () => {
+    expect(charList('文', true)).toEqual(['文']);
+    const p = { ...baseProps(), surname: '苏' };
+    render(<Compose {...p} />);
+    fireEvent.click(screen.getByLabelText('选择第 1 字'));
+    fireEvent.change(screen.getByLabelText('第 1 字搜索'), { target: { value: '文' } });
+    fireEvent.click(within(screen.getByRole('group', { name: '候选字' })).getByRole('button', { name: '文' }));
+    expect(screen.getByText(/不在名用字表/)).toBeInTheDocument();
+  });
+
+  it('无搜索词时默认列表随开关：开＝310 字名用字表，关＝8,105 字全表，两档均按用字频次降序', () => {
+    const on = charList('', true);
+    const off = charList('', false);
+    expect(on).toHaveLength(310);
+    expect(off).toHaveLength(8105);
+    expect(on).toBe(L0_CHARS);
+    expect(off).toContain('文');
+    expect(on).toEqual(freqDescOrder(on));
+    expect(off).toEqual(freqDescOrder(off));
+    const offSet = new Set(off);
+    expect(on.every((ch) => offSet.has(ch))).toBe(true);
+  });
+
+  it('回归：chars.json 全部 8,105 字开关开时按汉字本身精确可搜（各自只命中自己）', () => {
+    const keys = Object.keys(CHARS);
+    expect(keys).toHaveLength(8105);
+    const missing = keys.filter((ch) => {
+      const r = charList(ch, true);
+      return r.length !== 1 || r[0] !== ch;
+    });
+    expect(missing, `8,105 字里没搜到（前 10 个）：${missing.slice(0, 10).join('、')}`).toEqual([]);
+  });
+
+  it('40 个常用字全部能按拼音前缀搜到（docs/reqs-0.25.md §1.4 清单，开关开）', () => {
+    const samples: Array<[string, string]> = [
+      ['文', 'wen'],
+      ['华', 'hua'],
+      ['明', 'ming'],
+      ['晓', 'xiao'],
+      ['玉', 'yu'],
+      ['国', 'guo'],
+      ['海', 'hai'],
+      ['伟', 'wei'],
+      ['志', 'zhi'],
+      ['红', 'hong'],
+      ['平', 'ping'],
+      ['林', 'lin'],
+      ['春', 'chun'],
+      ['建', 'jian'],
+      ['杰', 'jie'],
+      ['丽', 'li'],
+      ['云', 'yun'],
+      ['英', 'ying'],
+      ['金', 'jin'],
+      ['军', 'jun'],
+      ['永', 'yong'],
+      ['荣', 'rong'],
+      ['德', 'de'],
+      ['龙', 'long'],
+      ['东', 'dong'],
+      ['芳', 'fang'],
+      ['新', 'xin'],
+      ['成', 'cheng'],
+      ['辉', 'hui'],
+      ['秀', 'xiu'],
+      ['俊', 'jun'],
+      ['生', 'sheng'],
+      ['子', 'zi'],
+      ['玲', 'ling'],
+      ['梅', 'mei'],
+      ['清', 'qing'],
+      ['世', 'shi'],
+      ['艳', 'yan'],
+      ['光', 'guang'],
+      ['强', 'qiang'],
+    ];
+    expect(samples).toHaveLength(40);
+    for (const [ch, py] of samples) {
+      expect(charList(py, true), `${py} 应搜到「${ch}」`).toContain(ch);
+    }
   });
 });

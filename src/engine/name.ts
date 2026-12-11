@@ -398,10 +398,10 @@ export const findItem = (id: string) => ALL_ITEMS.find((it) => it.id === id);
 // 出处今译：构建期按原句首次出现顺序编号，运行时按下标取；查不到返回空串，由界面决定是否留白
 export const lineGlossOf = (it: { lg: number }) => LINE_GLOSS[it.lg] ?? '';
 
-// 名用字表（当前 310 字）：自选页的「仅名用字表」筛选与随机自由组合都基于它
+// 名用字表（当前 310 字）：自选页「仅名用字表」展示档与随机自由组合都基于它；展示档按用字频次降序（随机抽字不看顺序）
 export const L0_CHARS = Object.keys(CHARS)
   .filter((ch) => !!CHARS[ch]?.l0)
-  .sort();
+  .sort((a, b) => (CHARS[b]?.gn ?? 0) - (CHARS[a]?.gn ?? 0) || (a < b ? -1 : 1));
 
 // 逐字可核对事实：字义/笔画/结构/用字频次/读音/是否在名用字表。查不到的字 known=false，界面留白
 export function charFacts(ch: string) {

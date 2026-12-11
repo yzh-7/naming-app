@@ -281,6 +281,7 @@ export default function Compose({
               <button
                 onClick={() => setOnlyL0((v) => !v)}
                 aria-pressed={onlyL0}
+                title="只改没有搜索词时的默认列表：开＝名用字表，关＝全字表；有搜索词时搜索始终在全字表上"
                 className={`chip ${onlyL0 ? 'chip-ok' : 'text-ink-3'}`}
               >
                 仅名用字表
@@ -314,8 +315,8 @@ export default function Compose({
             )}
             {charList(q, onlyL0).length === 0 && (
               <p className="text-meta text-ink-3">
-                没有匹配的字{q ? `：「${q}」` : ''}。汉字按字找、拼音按音找；
-                {onlyL0 ? '当前只列名用字表内的字，关掉「仅名用字表」可看全部。' : '这个字表里没有这样的字。'}
+                没有匹配的字：「{q.trim()}」。汉字按字找、拼音按音找；搜索始终在全字表（8,105 字）上进行，
+                「仅名用字表」开关只改变没有搜索词时列出的那一档。
               </p>
             )}
             <div
@@ -480,13 +481,15 @@ export default function Compose({
   );
 }
 
-// 字选择器列表：默认只列名用字表（293 字），按用字频次降序；搜索支持汉字与拼音
-function charList(q: string, onlyL0: boolean): string[] {
-  const base = onlyL0 ? L0_CHARS : ALL_CHARS;
+// 字选择器列表：有搜索词时恒在全字表（8,105 字）上搜——汉字精确＋拼音（基音节／带调）前缀双路，
+// 与「仅名用字表」开关解耦；无搜索词时开关决定展示档（开＝名用字表 310 字，关＝全字表），两档均按用字频次降序
+export function charList(q: string, onlyL0: boolean): string[] {
   const needle = q.trim().toLowerCase();
-  if (!needle) return base;
-  if (CJK.test(needle)) return base.filter((ch) => ch === needle);
-  return base.filter((ch) =>
-    readings(ch).some((r) => r.syl.startsWith(needle) || r.mark.toLowerCase().startsWith(needle)),
-  );
+  if (needle) {
+    if (CJK.test(needle)) return ALL_CHARS.filter((ch) => ch === needle);
+    return ALL_CHARS.filter((ch) =>
+      readings(ch).some((r) => r.syl.startsWith(needle) || r.mark.toLowerCase().startsWith(needle)),
+    );
+  }
+  return onlyL0 ? L0_CHARS : ALL_CHARS;
 }
