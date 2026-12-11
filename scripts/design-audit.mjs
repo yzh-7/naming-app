@@ -300,19 +300,26 @@ for (const vp of VIEWPORTS) {
     // 0.17.0：「另有 N 处出处」那一区分页之后，「只留前 12 处」只在展开态存在。
     // 以前这一组从不点开 details，展开态那一行的按钮与小字从没进过目标尺寸与对比度扫描。
     if (vp.mobile) {
-      const alts = page.locator('details[data-block="alts"]');
-      if ((await alts.count()) > 0) {
-        await alts.first().locator('summary').click();
-        await alts
-          .first()
-          .getByRole('button', { name: /全部展开/ })
-          .click();
+      // 0.17.0 起「全部展开／只留前 12 处」这对按钮只挂在 另有出处 >12 处的卡上（NameCard 的分页）；
+      // 盲目 alts.first() 在首卡 ≤12 处时点不到「全部展开」会超时。先按 summary 文案「另有 N 处出处」
+      // 挑出第一张 >12 处的卡，一张都没有就跳过这个展开步（该步只为把展开态的按钮扫进目标尺寸/对比度）。
+      const altsAll = page.locator('details[data-block="alts"]');
+      const altsCount = await altsAll.count();
+      let target = null;
+      for (let i = 0; i < altsCount; i++) {
+        const label = (await altsAll.nth(i).locator('summary').innerText()).trim();
+        const mm = /另有 (\d+) 处出处/.exec(label);
+        if (mm && Number(mm[1]) > 12) {
+          target = altsAll.nth(i);
+          break;
+        }
+      }
+      if (target) {
+        await target.locator('summary').click();
+        await target.getByRole('button', { name: /全部展开/ }).click();
         await m('多出处展开');
-        await alts
-          .first()
-          .getByRole('button', { name: /只留前 12 处/ })
-          .click();
-        await alts.first().locator('summary').click();
+        await target.getByRole('button', { name: /只留前 12 处/ }).click();
+        await target.locator('summary').click();
       }
     }
     await page.getByRole('button', { name: '收藏' }).first().click();

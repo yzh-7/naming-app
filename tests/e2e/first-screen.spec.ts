@@ -131,6 +131,8 @@ test('收藏页卡底：整行备注 ＋ 一个「分组／对比」入口，分
   await expect(page.getByRole('rowheader', { name: '分数' })).toBeVisible();
   // 分组：写组名 → 按组筛的 chip 出现 → 选中这组后整组改名／解散的组工具出现
   await band.getByLabel('分组').fill('备选');
+  // 分组只在失焦（或 Enter）时落盘：先触发 blur 把「备选」提交，按组筛的 chip 才会出现
+  await band.getByLabel('分组').blur();
   const chip = page.getByRole('button', { name: '备选', exact: true });
   await expect(chip).toBeVisible();
   await chip.click();

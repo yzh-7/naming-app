@@ -129,6 +129,8 @@ test('收藏页：分组可改名、可解散（解散不删收藏），导出 C
   await card.getByRole('button', { name: '收藏' }).click();
   await page.getByRole('link', { name: /收藏 1/ }).click();
   await page.getByLabel('分组').fill('备选');
+  // 分组与备注只在失焦（或 Enter）时落盘：先触发 blur 把「备选」提交，chip 才会出现
+  await page.getByLabel('分组').blur();
   await page.getByRole('button', { name: '备选' }).click();
   await page.getByRole('button', { name: '改组名' }).click();
   await page.getByLabel('分组「备选」的新名字').fill('终选');
