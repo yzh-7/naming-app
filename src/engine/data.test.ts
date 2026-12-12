@@ -3,8 +3,8 @@ import candidatesRaw from '../data/candidates.json';
 import singlesRaw from '../data/singles.json';
 import sourcesRaw from '../data/sources.json';
 import realRaw from '../data/realnames.json';
-import { META, POOL, REAL_ITEMS, SINGLES } from './data';
-import { L0_CHARS } from './name';
+import { META, POOL, REAL_ITEMS, SINGLES, init, isDataReady } from './data';
+import { l0Chars } from './name';
 import { one } from '../testing';
 
 describe('候选池产物的存储形状', () => {
@@ -241,6 +241,16 @@ describe('真实人名档的存储形状', () => {
   });
   it('这一档的每个字都在名用字白名单里——它不许绕过用字口径', () => {
     for (const it of REAL_ITEMS)
-      for (const ch of it.name) expect(L0_CHARS.includes(ch), `${it.name} 的 ${ch}`).toBe(true);
+      for (const ch of it.name) expect(l0Chars().includes(ch), `${it.name} 的 ${ch}`).toBe(true);
+  });
+});
+
+describe('init：语料动态加载（0.28.0）', () => {
+  it('填充语料单例；重复调用返回同一份 promise', async () => {
+    const p1 = init();
+    expect(init(), 'init 有记忆：第二次调用返回第一份 promise').toBe(p1);
+    await p1;
+    expect(isDataReady()).toBe(true);
+    expect(POOL.length, '池子已填充，条数与 meta 一致').toBe(META.pool_B);
   });
 });

@@ -14,14 +14,14 @@ import {
   glossOf,
   isKnownSurname,
   isReduplexName,
-  L0_CHARS,
+  l0Chars,
   lineGlossOf,
   minGnOf,
   namePinyin,
   pairCandidates,
   nicknames,
   plan,
-  POOL_TITLES,
+  poolTitles,
   polyphoneTags,
   poolSize,
   titlesForBooks,
@@ -648,8 +648,8 @@ describe('自选组合：只查事实，不套池内分数', () => {
     expect(pairCandidates('归').some((h) => h.ch === '子')).toBe(true);
   });
   it('名用字表 293 字，与 meta 对得上', () => {
-    expect(L0_CHARS).toHaveLength(META.L0_size);
-    expect(L0_CHARS).toContain('子');
+    expect(l0Chars()).toHaveLength(META.L0_size);
+    expect(l0Chars()).toContain('子');
   });
   it('charFacts 给出字义/结构/笔画/常见度/读音，未知字留白', () => {
     const a = charFacts('子');
@@ -1119,7 +1119,7 @@ describe('真实人名档（第二个来源）', () => {
   });
 
   it('篇名筛选与「同篇还有几条」不管这一档：它没有篇名', () => {
-    expect(POOL_TITLES.length).toBeGreaterThan(10);
+    expect(poolTitles().length).toBeGreaterThan(10);
     const titles = plan('袁', opts({ wordOnly: false, source: 'real', title: '小明' }), 0, 0).page;
     expect(titles.length).toBe(0);
   });

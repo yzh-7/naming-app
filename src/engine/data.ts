@@ -1,16 +1,6 @@
-import candidatesJson from '../data/candidates.json';
-import singlesJson from '../data/singles.json';
-import realNamesJson from '../data/realnames.json';
-import charsJson from '../data/chars.json';
-import whitelistJson from '../data/whitelist-L0.json';
-import sourcesJson from '../data/sources.json';
-import homophoneJson from '../data/homophone.json';
-import riskJson from '../data/risk.json';
-import genderJson from '../data/gender.json';
-import radicalJson from '../data/radical.json';
-import glossJson from '../data/gloss.json';
-import lineGlossJson from '../data/line_gloss.json';
-import metaJson from '../data/meta.json';
+// 0.28.0：13 份语料 JSON 不再静态 import——静态 import 会把约 300 KB（gz）的语料块拖进首视模块图，
+// 首访要下满约 411 KB 才见屏幕。现在首帧渲染后由下方 init() 动态 import 并填充单例：
+// 首屏壳（控件与导航）只约 120 KB，语料块后台取，二访起走 sw.js 的本机缓存。
 import {
   BOOK_ORDER,
   type AltRef,
@@ -22,6 +12,7 @@ import {
   type SingleItem,
 } from './types';
 import { markSyllable } from './tone';
+import { checkT2S, setT2S } from './simplified';
 
 // 构建产物是 JSON，TypeScript 只能 `as` 断言；这里在加载时做一遍结构自检，
 // 让数据出错时在启动阶段大声失败（而不是在使用时变成 undefined 的静默 bug）。
@@ -37,9 +28,10 @@ const BOOKS = new Set<string>(BOOK_ORDER);
 
 // 白名单与带调写法都不进 chars.json：前者是 whitelist-L0.json 那一份名单，后者是 py + t 的纯函数
 // （见 src/engine/tone.ts）。两处都由这里合成，界面上拿到的形状和以前一样。
-const L0_CHARS = new Set(
-  Array.isArray(whitelistJson) && whitelistJson.every(isStr) ? whitelistJson : fail('whitelist-L0 不是字符串数组'),
-);
+// 0.28.0：whitelist-L0.json 改由 init() 动态导入，模块级 Set 改惰性（调用时才算）
+let _WHITELIST: string[] | null = null;
+let _L0: Set<string> | null = null;
+const l0Set = (): Set<string> => _L0 ?? (_L0 = new Set(_WHITELIST ?? fail('whitelist-L0 未填充（init 未跑）')));
 
 // 产物里不存 chars：双名条目的 chars 恒等于 name 拆字（1,525 条存下来多花 7,951 B gzip，同一份数据
 // 91,428→83,478 B），加载时由 name 展开，运行时 PoolItem 形状不变；自检仍逐条校验 name 是两个字。
@@ -96,7 +88,11 @@ function asSources(v: unknown): {
   if (!titles.length || !lines.length) fail('sources 表是空的');
   return { titles, lines, compactTitles, compactLines };
 }
-const SOURCES = asSources(sourcesJson);
+// 0.28.0：sources 改由 init() 动态导入，共享表改惰性（与上面同一手法）
+let _SOURCES_RAW: unknown = null;
+let _SOURCES: ReturnType<typeof asSources> | null = null;
+const getSources = (): ReturnType<typeof asSources> =>
+  _SOURCES ?? (_SOURCES = asSources(_SOURCES_RAW ?? fail('sources 未填充（init 未跑）')));
 
 // 取词段在产物里是「起始下标 + 长度」（拆词那几条不是连续子串，原样存 sg）
 const segOf = (line: string, it: Record<string, unknown>, where: string): string => {
@@ -132,9 +128,9 @@ function asAlts(name: string, v: unknown, where: string): AltRef[] {
       fail(`${where} 的 alt 里有不是整数的下标（第 ${i / 4 + 1} 条）`);
     const li = prevLi + (liDelta as number);
     prevLi = li;
-    if (li < 0 || li >= SOURCES.lines.length) fail(`${where} 的 alternate 原句下标越界（li=${li}）`);
-    const title = SOURCES.titles[ti as number];
-    const src = SOURCES.lines[li];
+    if (li < 0 || li >= getSources().lines.length) fail(`${where} 的 alternate 原句下标越界（li=${li}）`);
+    const title = getSources().titles[ti as number];
+    const src = getSources().lines[li];
     if (!title || !src) fail(`${where} 的 alternate 共享表下标越界（ti=${ti} li=${li}）`);
     const at = pa as number;
     const at2 = at + (d as number);
@@ -188,7 +184,7 @@ function asPool(v: unknown, what: string): PoolItem[] {
       !isStr(it.name) ||
       [...it.name].length !== 2 ||
       // 用字口径不许被产物绕过：白名单没批过的字不许进候选池（以前只有真实人名档守这一条）
-      ![...it.name].every((ch) => L0_CHARS.has(ch)) ||
+      ![...it.name].every((ch) => l0Set().has(ch)) ||
       !isNum(it.ti) ||
       !isNum(it.li) ||
       !isStr(it.ns) ||
@@ -204,11 +200,11 @@ function asPool(v: unknown, what: string): PoolItem[] {
     ) {
       fail(`${what} 有结构不符的条目（可共享或可推导的字段不许直接存；恒假的可选字段不许存）`);
     }
-    const title = SOURCES.titles[it.ti];
-    const line = SOURCES.lines[it.li];
+    const title = getSources().titles[it.ti];
+    const line = getSources().lines[it.li];
     if (!title || !line) fail(`${what} 里的「${it.name}」共享表下标越界`);
     // 主出处必须落在两张表的「完整形」那一段：紧凑形条目只为 alternates 存在，篇名没有 slug（进不了 id）
-    if (SOURCES.compactTitles.has(it.ti) || SOURCES.compactLines.has(it.li))
+    if (getSources().compactTitles.has(it.ti) || getSources().compactLines.has(it.li))
       fail(`${what} 里的「${it.name}」主出处指到了只为 alternates 追加的紧凑形条目上`);
     const text = line.s;
     const where = `${what} 里的「${it.name}」`;
@@ -264,8 +260,8 @@ function asSingles(v: unknown): SingleItem[] {
     ) {
       fail('singles 有结构不符的条目（可共享或可推导的字段不许直接存；恒假的可选字段不许存）');
     }
-    const title = SOURCES.titles[it.ti];
-    const line = SOURCES.lines[it.li];
+    const title = getSources().titles[it.ti];
+    const line = getSources().lines[it.li];
     if (!title || !line) fail(`singles 里的「${it.char}」共享表下标越界`);
     out.push({
       ...(it as unknown as Omit<
@@ -314,7 +310,7 @@ function asChars(v: unknown): Record<string, CharInfo> {
     out[k] = {
       ...(c as unknown as Omit<CharInfo, 'pm' | 'l0'>),
       pm: py.map((syl, i) => markSyllable(syl, tones[i] ?? 0)),
-      l0: L0_CHARS.has(k),
+      l0: l0Set().has(k),
     };
   }
   return out;
@@ -469,11 +465,14 @@ function asMeta(v: unknown): Meta {
 declare const __APP_VERSION__: string;
 export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
 
-export const POOL = asPool(candidatesJson, 'candidates');
-export const SINGLES = asSingles(singlesJson);
-export const LINE_GLOSS = asLineGloss(lineGlossJson);
-export const CHARS = asChars(charsJson);
-// 真实人名档：产物只存 name / rn / rs / src 四个字段，id 与「无出处」的那些空字段在加载时补，
+// 0.28.0：语料单例。init()（动态 import）完成后才填充；export let 的 live binding 保持原导出形态，
+// 引擎按引用在读（调用时），行为与旧静态 import 一致。init 前处于「未填充」状态：应用侧把结果区
+// 显示成「语料加载中」，测试在 test-setup 里先 await init() 再载入模块。
+export let POOL: PoolItem[];
+export let SINGLES: SingleItem[];
+export let LINE_GLOSS: ReturnType<typeof asLineGloss>;
+export let CHARS: Record<string, CharInfo>;
+// 真实人名档：产物只存 name / rn / rs / src 四个字段，id 与「无出处」的那些空字段在 init 时补，
 // 界面与打分拿到的形状和典籍候选一致（book 为 'real'，line 为空表示没有原句可引）。
 // 自检逐条校验：两个字都必须是白名单 L0 内的字——这一档不许绕过用字白名单。
 function asReal(v: unknown, what: string, chars: Record<string, CharInfo>): RealItem[] {
@@ -515,19 +514,72 @@ function asReal(v: unknown, what: string, chars: Record<string, CharInfo>): Real
   return out;
 }
 
-export const HOMO_FULL = asHomo(homophoneJson.full, 'homophone.full');
-export const HOMO_INIT = asHomo(homophoneJson.initial, 'homophone.initial');
-export const RISK_HIGH = asStrSet(riskJson.high, 'risk.high');
+export let HOMO_FULL: ReturnType<typeof asHomo>;
+export let HOMO_INIT: ReturnType<typeof asHomo>;
+export let RISK_HIGH: Set<string>;
 // 性别风格的两张字表：只有字表进包，标签由引擎现算，这样卡片上的「依据」和筛选必然同源
-export const GENDER_FEMALE = asStrSet((genderJson as { female: unknown }).female, 'gender.female');
-export const GENDER_MALE = asStrSet((genderJson as { male: unknown }).male, 'gender.male');
-export const REAL_ITEMS = asReal(realNamesJson, 'realnames', CHARS);
+export let GENDER_FEMALE: Set<string>;
+export let GENDER_MALE: Set<string>;
+export let REAL_ITEMS: RealItem[];
 // 康熙五部（木/火/水/金/土）里出来的字才有值；查不到就留白，留白不代表该字「无五行」
-export const RADICAL = asRadical(radicalJson);
+export let RADICAL: Record<string, string>;
 // 字义：名用字逐字短释义（本义优先）。只对 L0 字发布，查不到就留白
-export const GLOSS = asGloss(glossJson);
+export let GLOSS: Record<string, string>;
 // 出处今译：条目只存 lg 下标。lg = -1 是明确的「这句还没有今译」（界面显示「今译待补」，
 // 逐句清单在 docs/internal/gloss-gaps.md）；其它取不到就是构建产物坏了，启动即失败。
-for (const it of [...POOL, ...SINGLES])
-  if (it.lg !== -1 && !LINE_GLOSS[it.lg]) fail(`${it.id} 的 lg=${it.lg} 取不到今译`);
-export const META = asMeta(metaJson);
+export let META: Meta;
+
+let inited = false;
+let initPromise: Promise<void> | null = null;
+// 动态 import 十三份 JSON 后按原顺序填充（自检口径不变）：数据出错仍在启动期大声失败，
+// 只是时机从「模块求值」挪到「init」——应用侧在 init 完成前不跑任何引擎判定。
+export function init(): Promise<void> {
+  if (initPromise) return initPromise;
+  initPromise = import('../data/corpus')
+    .then((corpus) => {
+      const candidatesJson = corpus.candidates;
+      const singlesJson = corpus.singles;
+      const realNamesJson = corpus.realnames;
+      const charsJson = corpus.chars;
+      const whitelistJson = corpus.whitelistL0;
+      _WHITELIST =
+        Array.isArray(whitelistJson) && whitelistJson.every(isStr)
+          ? whitelistJson
+          : fail('whitelist-L0 不是字符串数组');
+      _SOURCES_RAW = corpus.sources;
+      const homophoneJson = corpus.homophone;
+      const riskJson = corpus.risk;
+      const genderJson = corpus.gender;
+      const radicalJson = corpus.radical;
+      const glossJson = corpus.gloss;
+      const lineGlossJson = corpus.lineGloss;
+      const metaJson = corpus.meta;
+      POOL = asPool(candidatesJson, 'candidates');
+      SINGLES = asSingles(singlesJson);
+      LINE_GLOSS = asLineGloss(lineGlossJson);
+      CHARS = asChars(charsJson);
+      HOMO_FULL = asHomo(homophoneJson.full, 'homophone.full');
+      HOMO_INIT = asHomo(homophoneJson.initial, 'homophone.initial');
+      RISK_HIGH = asStrSet(riskJson.high, 'risk.high');
+      GENDER_FEMALE = asStrSet((genderJson as { female: unknown }).female, 'gender.female');
+      GENDER_MALE = asStrSet((genderJson as { male: unknown }).male, 'gender.male');
+      REAL_ITEMS = asReal(realNamesJson, 'realnames', CHARS);
+      RADICAL = asRadical(radicalJson);
+      GLOSS = asGloss(glossJson);
+      // 今译交叉核对（原模块级代码）：语料填充完之后才轮得到它
+      for (const it of [...POOL, ...SINGLES])
+        if (it.lg !== -1 && !LINE_GLOSS[it.lg]) fail(`${it.id} 的 lg=${it.lg} 取不到今译`);
+      META = asMeta(metaJson);
+      setT2S(corpus.t2s); // 繁简表注入（表在数据块里，走这条动态链路；业务块不再静态依赖数据块）
+      checkT2S(); // 繁简表与 meta 记的对数对账（表与 meta 此刻都就位）
+      inited = true;
+    })
+    .catch((e) => {
+      initPromise = null; // 失败不缓存拒绝：下一次 init() 重新来（「刷新」入口依赖它）
+      throw e;
+    });
+  return initPromise;
+}
+export function isDataReady(): boolean {
+  return inited;
+}

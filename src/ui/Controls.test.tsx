@@ -29,11 +29,13 @@ function Harness({
   pages = 1,
   onBatch = () => {},
   poolCount = 1505,
+  dataReady = true,
 }: {
   initialSurname?: string;
   pages?: number;
   onBatch?: () => void;
   poolCount?: number;
+  dataReady?: boolean;
 }) {
   const [surname, setSurname] = useState(initialSurname);
   const [opts, setOpts] = useState<Opts>({ ...base });
@@ -49,6 +51,7 @@ function Harness({
       pageNo={0}
       pages={pages}
       onBatch={onBatch}
+      dataReady={dataReady}
     />
   );
 }

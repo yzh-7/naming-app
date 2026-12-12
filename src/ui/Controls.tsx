@@ -119,6 +119,7 @@ export default function Controls({
   pageNo,
   pages,
   onBatch,
+  dataReady,
 }: {
   surname: string;
   setSurname: (s: string) => void;
@@ -130,6 +131,7 @@ export default function Controls({
   pageNo: number;
   pages: number;
   onBatch: () => void;
+  dataReady: boolean;
 }) {
   const sur = cleanSurname(surname);
   const surReadCount = surnameReads(sur);
@@ -224,6 +226,7 @@ export default function Controls({
         open={open}
         setOpen={setOpen}
         narrow={narrow}
+        dataReady={dataReady}
       />
 
       {/* 池内计数常驻：筛选折叠起来时也要看得见命中多少 */}
@@ -256,6 +259,7 @@ function AdvancedFilters({
   open,
   setOpen,
   narrow,
+  dataReady,
 }: {
   opts: Opts;
   patch: (p: Partial<Opts>) => void;
@@ -263,6 +267,7 @@ function AdvancedFilters({
   open: boolean;
   setOpen: (v: boolean | ((o: boolean) => boolean)) => void;
   narrow: boolean;
+  dataReady: boolean;
 }) {
   return (
     <div>
@@ -366,11 +371,13 @@ function AdvancedFilters({
                   </button>
                 ))}
               </div>
-              <p className="measure text-meta text-ink-3">
-                真实人名档共 {META.real_tier} 个名字，来自 120 万条真实姓名语料，证据是「真有人这么叫过 N 次」，
-                <strong className="font-semibold">不是典籍出处</strong>
-                ；卡片与导出里都单独标注。选「只看真实人名」时不再有任何典籍候选。
-              </p>
+              {dataReady && (
+                <p className="measure text-meta text-ink-3">
+                  真实人名档共 {META.real_tier} 个名字，来自 120 万条真实姓名语料，证据是「真有人这么叫过 N 次」，
+                  <strong className="font-semibold">不是典籍出处</strong>
+                  ；卡片与导出里都单独标注。选「只看真实人名」时不再有任何典籍候选。
+                </p>
+              )}
             </div>
           )}
 

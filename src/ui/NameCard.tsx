@@ -113,7 +113,7 @@ function GlossBlock({ lg, short }: { lg: number; short?: boolean }) {
       <span className="text-meta text-ink-3">
         {short
           ? '这一句原文照引，还没有现代汉语今译'
-          : '这一句原文照引，但还没有现代汉语今译（清单在 docs/gloss-gaps.md，补一行即进包）'}
+          : '这一句原文照引，但还没有现代汉语今译（清单在 docs/internal/gloss-gaps.md，补一行即进包）'}
       </span>
     </p>
   );

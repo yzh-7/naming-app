@@ -6,7 +6,7 @@ import {
   composeName,
   findCombo,
   findItem,
-  L0_CHARS,
+  l0Chars,
   pairCandidates,
   isKnownSurname,
   readings,
@@ -15,7 +15,7 @@ import {
   surnameReadingOptions,
   surnameReads,
 } from '../engine/name';
-import { CHARS, POOL, SINGLES } from '../engine/data';
+import { CHARS, POOL, SINGLES, isDataReady } from '../engine/data';
 import { BOOK_COUNT, BOOK_LABEL, type Opts, type Result, type ShareName } from '../engine/types';
 import * as store from '../store/local';
 import { Source } from './NameCard';
@@ -50,9 +50,25 @@ function pickRandom<T>(list: T[], n: number): T[] {
 }
 
 // 有出处的随机池：双名用 Pool-B，单名用 singles；自由组合池用名用字表
-const POOL_NAMES = POOL.map((p) => p.name);
-const SINGLE_NAMES = SINGLES.map((s) => s.char);
-const ALL_CHARS = Object.keys(CHARS).sort((a, b) => (CHARS[b]?.gn ?? 0) - (CHARS[a]?.gn ?? 0) || (a < b ? -1 : 1));
+// 0.28.0：语料由 data.init() 懒填充，模块级 const 会抓到空池——改惰性（调用时才算，与 name.ts 同一手法）
+let _POOL_NAMES: string[] | null = null;
+const poolNames = (): string[] => {
+  if (!isDataReady()) return [];
+  return _POOL_NAMES ?? (_POOL_NAMES = POOL.map((p) => p.name));
+};
+let _SINGLE_NAMES: string[] | null = null;
+const singleNames = (): string[] => {
+  if (!isDataReady()) return [];
+  return _SINGLE_NAMES ?? (_SINGLE_NAMES = SINGLES.map((s) => s.char));
+};
+let _ALL_CHARS: string[] | null = null;
+const allChars = (): string[] => {
+  if (!isDataReady()) return [];
+  return (
+    _ALL_CHARS ??
+    (_ALL_CHARS = Object.keys(CHARS).sort((a, b) => (CHARS[b]?.gn ?? 0) - (CHARS[a]?.gn ?? 0) || (a < b ? -1 : 1)))
+  );
+};
 
 export default function Compose({
   surname,
@@ -130,7 +146,7 @@ export default function Compose({
 
   const fillRandom = () => {
     if (!freeRandom) {
-      const pool = (want === 2 ? POOL_NAMES : SINGLE_NAMES).filter((nm) => {
+      const pool = (want === 2 ? poolNames() : singleNames()).filter((nm) => {
         const hit = findCombo(nm);
         return hit && !blocked.has(hit.id);
       });
@@ -141,7 +157,7 @@ export default function Compose({
     const used = new Set<string>();
     let guard = 0;
     while (out.length < RANDOM_COUNT && guard++ < 2000) {
-      const picked = pickRandom(L0_CHARS, want).join('');
+      const picked = pickRandom(l0Chars(), want).join('');
       if (used.has(picked) || randomShown.current.has(picked)) continue;
       used.add(picked);
       out.push(picked);
@@ -489,10 +505,10 @@ export default function Compose({
 export function charList(q: string, onlyL0: boolean): string[] {
   const needle = q.trim().toLowerCase();
   if (needle) {
-    if (CJK.test(needle)) return ALL_CHARS.filter((ch) => ch === needle);
-    return ALL_CHARS.filter((ch) =>
+    if (CJK.test(needle)) return allChars().filter((ch) => ch === needle);
+    return allChars().filter((ch) =>
       readings(ch).some((r) => r.syl.startsWith(needle) || r.mark.toLowerCase().startsWith(needle)),
     );
   }
-  return onlyL0 ? L0_CHARS : ALL_CHARS;
+  return onlyL0 ? l0Chars() : allChars();
 }

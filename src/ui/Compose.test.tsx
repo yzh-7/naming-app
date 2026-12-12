@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import Compose, { charList } from './Compose';
 import { DEFAULT_OPTS } from '../store/local';
-import { composeFavId, composeFavResult, composeName, findCombo, L0_CHARS } from '../engine/name';
+import { composeFavId, composeFavResult, composeName, findCombo, l0Chars } from '../engine/name';
 import { CHARS } from '../engine/data';
 import { at, one } from '../testing';
 
@@ -374,7 +374,7 @@ describe('0.25.0 自选页字选择器搜索覆盖全字表（与「仅名用字
     const off = charList('', false);
     expect(on).toHaveLength(310);
     expect(off).toHaveLength(8105);
-    expect(on).toBe(L0_CHARS);
+    expect(on).toBe(l0Chars());
     expect(off).toContain('文');
     expect(on).toEqual(freqDescOrder(on));
     expect(off).toEqual(freqDescOrder(off));

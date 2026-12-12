@@ -5,6 +5,7 @@ import {
   GLOSS,
   HOMO_FULL,
   HOMO_INIT,
+  isDataReady,
   LINE_GLOSS,
   POOL,
   REAL_ITEMS,
@@ -34,6 +35,9 @@ const BILABIAL = new Set(['b', 'p', 'm']);
 export { cleanSurname };
 
 export function readings(ch: string) {
+  // 0.28.0：语料懒填充——init 完成前 CHARS 未就位。这里查不到就读「无读音」，
+  // 与字不在表里的行为一致（空表），不替界面兜「加载完再查」的事（界面按 dataReady 门控结果区）
+  if (!isDataReady()) return [];
   const info = CHARS[ch];
   if (!info) return [];
   return info.py.map((syl, i) => ({ syl, mark: info.pm[i] ?? syl, tone: info.t[i] ?? 0 }));
@@ -68,7 +72,12 @@ const MAX_COMBOS = 4096;
 
 // 字序反转提示：候选池里「AB / BA 都在」的对子（如 东可/可东）读音不同但似曾相识。
 // 建一张双名池名字集合，phonetics 里查名字的反转是否也在池，命中就挂一条中性质提示（不扣分）。
-const POOL_TWOSET = new Set(POOL.filter((p) => [...p.name].length === 2).map((p) => p.name));
+// 0.28.0：语料由 data.init() 懒填充，模块级 const 会抓到空池——改成调用时才算（惰性记忆）。
+let _POOL_TWOSET: Set<string> | null = null;
+const poolTwoSet = (): Set<string> => {
+  if (!isDataReady()) return new Set();
+  return _POOL_TWOSET ?? (_POOL_TWOSET = new Set(POOL.filter((p) => [...p.name].length === 2).map((p) => p.name)));
+};
 
 function allCombos(charsArr: string[]) {
   let acc: { syl: string; tone: number }[][] = [[]];
@@ -172,7 +181,7 @@ function phonetics(surname: string, name: string, surReading: number) {
   // 字序反转：名字两字倒过来也是候选池里的一条（读音不同，用户「似曾相识」）。中性质提示，不扣分。
   if ([...name].length === 2) {
     const rev = [...name].reverse().join('');
-    if (rev !== name && POOL_TWOSET.has(rev)) flags.push(`字序反转「${rev}」也在候选池`);
+    if (rev !== name && poolTwoSet().has(rev)) flags.push(`字序反转「${rev}」也在候选池`);
   }
 
   if (name.length === 2 && RISK_HIGH.has(name)) deltas.push({ rule: `与高频现代词同形：${name}`, delta: -40 });
@@ -336,12 +345,24 @@ export function genderOf(name: string, real?: { n?: number; side?: 'm' | 'f' | '
   };
 }
 
-const SINGLE_ITEMS: (Named & { famous?: boolean; tier?: string })[] = SINGLES.map(
-  (s) => ({ ...s, name: s.char, chars: [s.char] }) as unknown as Named & { famous?: boolean; tier?: string },
-);
+// 0.28.0：同 POOL_TWOSET，语料懒填充后模块级 const 会抓空——改惰性（调用时才算）。
+let _SINGLE_ITEMS: (Named & { famous?: boolean; tier?: string })[] | null = null;
+const singleItems = (): (Named & { famous?: boolean; tier?: string })[] => {
+  if (!isDataReady()) return [];
+  return (
+    _SINGLE_ITEMS ??
+    (_SINGLE_ITEMS = SINGLES.map(
+      (s) => ({ ...s, name: s.char, chars: [s.char] }) as unknown as Named & { famous?: boolean; tier?: string },
+    ))
+  );
+};
 // 收藏按 id 回查、自选页交叉核对都走这一份，所以真实人名档也得在里面（否则存进收藏的真实人名
 // 重新打开就变成「查不到出处」）。
-const ALL_ITEMS: (Named & { famous?: boolean; tier?: string })[] = [...POOL, ...SINGLE_ITEMS, ...REAL_ITEMS];
+let _ALL_ITEMS: (Named & { famous?: boolean; tier?: string })[] | null = null;
+const allItems = (): (Named & { famous?: boolean; tier?: string })[] => {
+  if (!isDataReady()) return [];
+  return _ALL_ITEMS ?? (_ALL_ITEMS = [...POOL, ...singleItems(), ...REAL_ITEMS]);
+};
 
 export function scoreItem(
   surname: string,
@@ -394,15 +415,23 @@ export function scoreItem(
   };
 }
 
-export const findItem = (id: string) => ALL_ITEMS.find((it) => it.id === id);
+export const findItem = (id: string) => allItems().find((it) => it.id === id);
 
 // 出处今译：构建期按原句首次出现顺序编号，运行时按下标取；查不到返回空串，由界面决定是否留白
 export const lineGlossOf = (it: { lg: number }) => LINE_GLOSS[it.lg] ?? '';
 
 // 名用字表（当前 310 字）：自选页「仅名用字表」展示档与随机自由组合都基于它；展示档按用字频次降序（随机抽字不看顺序）
-export const L0_CHARS = Object.keys(CHARS)
-  .filter((ch) => !!CHARS[ch]?.l0)
-  .sort((a, b) => (CHARS[b]?.gn ?? 0) - (CHARS[a]?.gn ?? 0) || (a < b ? -1 : 1));
+// 0.28.0：CHARS 由 data.init() 懒填充，模块级 const 会抓空——改惰性（调用时才算）
+let _L0_CHARS: string[] | null = null;
+export const l0Chars = (): string[] => {
+  if (!isDataReady()) return [];
+  return (
+    _L0_CHARS ??
+    (_L0_CHARS = Object.keys(CHARS)
+      .filter((ch) => !!CHARS[ch]?.l0)
+      .sort((a, b) => (CHARS[b]?.gn ?? 0) - (CHARS[a]?.gn ?? 0) || (a < b ? -1 : 1)))
+  );
+};
 
 // 逐字可核对事实：字义/笔画/结构/用字频次/读音/是否在名用字表。查不到的字 known=false，界面留白
 export function charFacts(ch: string) {
@@ -521,7 +550,7 @@ export const isReduplexName = (name: string): boolean => {
 function bookUniverse(opts: Opts): (Named & { famous?: boolean; tier?: string })[] {
   // 两个来源并列：典籍候选按七本典籍的开关取，真实人名档按来源开关取（它不是典籍，没有
   // 「哪一本」可言，所以不进 books 那七个开关）。单名层没有真实人名——语料那张表记的是双字名。
-  const corpus = opts.length === 2 ? POOL.filter((p) => p.tier === 'B') : SINGLE_ITEMS;
+  const corpus = opts.length === 2 ? POOL.filter((p) => p.tier === 'B') : singleItems();
   // 单名层只有典籍取词（语料那张表记的是双字名）：这一层里「来源」开关没有可切的东西，
   // 按全部来源处理。否则「只看真实人名」＋单名会留下一个没有任何控件能解释的空池
   const source = opts.length === 1 ? 'all' : opts.source;
@@ -622,23 +651,34 @@ function universe(opts: Opts): (Named & { famous?: boolean; tier?: string })[] {
 // 候选池里出现过的篇名（含单名条目的出处），按书在前、篇名在后排序，供筛选框的候选列表
 // 篇名列表按「典籍＋篇名」存着：篇名筛选的候选列表要跟着典籍开关收窄，
 // 否则关掉某本之后仍能选到那本的篇名，选完就是一条空池
-const TITLE_KEYS: [string, string][] = (() => {
-  const seen = new Set<string>();
-  // 真实人名档没有篇名（title 为空），不进这份列表：篇名筛选管的是典籍
-  for (const it of ALL_ITEMS) if (it.title) seen.add(`${it.book}\u0000${it.title}`);
-  return [...seen]
-    .sort(
-      (a, b) =>
-        bookOrdinal(a.split('\u0000')[0] as Book) - bookOrdinal(b.split('\u0000')[0] as Book) || (a < b ? -1 : 1),
-    )
-    .map((x) => [x.slice(0, x.indexOf('\u0000')), x.slice(x.indexOf('\u0000') + 1)] as [string, string]);
-})();
+// 0.28.0：语料懒填充——模块级 IIFE 会在 init 前展开空池（`[...POOL]` 报 "not iterable"，整页白屏），
+// 改惰性：调用时才算（与 allItems() 同一手法）
+let _TITLE_KEYS: [string, string][] | null = null;
+const titleKeys = (): [string, string][] => {
+  if (!isDataReady()) return [];
+  return (
+    _TITLE_KEYS ??
+    (_TITLE_KEYS = (() => {
+      const seen = new Set<string>();
+      // 真实人名档没有篇名（title 为空），不进这份列表：篇名筛选管的是典籍
+      for (const it of allItems()) if (it.title) seen.add(`${it.book}\u0000${it.title}`);
+      return [...seen]
+        .sort(
+          (a, b) =>
+            bookOrdinal(a.split('\u0000')[0] as Book) - bookOrdinal(b.split('\u0000')[0] as Book) || (a < b ? -1 : 1),
+        )
+        .map((x) => [x.slice(0, x.indexOf('\u0000')), x.slice(x.indexOf('\u0000') + 1)] as [string, string]);
+    })())
+  );
+};
 
-export const POOL_TITLES: string[] = TITLE_KEYS.map(([, t]) => t);
+export const poolTitles = (): string[] => titleKeys().map(([, t]) => t);
 
 // 只列开着的那些典籍的篇名
 export function titlesForBooks(on: Partial<Record<string, boolean>>): string[] {
-  return TITLE_KEYS.filter(([b]) => on[b] !== false).map(([, t]) => t);
+  return titleKeys()
+    .filter(([b]) => on[b] !== false)
+    .map(([, t]) => t);
 }
 
 // 同篇还有多少条候选（含自己）：卡片上的「同篇候选」按钮用，1 就是这一篇里只有它。
@@ -745,10 +785,10 @@ export function resolveSaved(rec: { id: string; name?: string; book?: Book; titl
   const byId = findItem(rec.id);
   if (byId) return { item: byId, by: 'id' };
   if (rec.name) {
-    const exact = ALL_ITEMS.filter((it) => it.name === rec.name && it.book === rec.book && it.title === rec.title);
+    const exact = allItems().filter((it) => it.name === rec.name && it.book === rec.book && it.title === rec.title);
     const [onlyExact] = exact;
     if (exact.length === 1 && onlyExact) return { item: onlyExact, by: 'name' };
-    const sameName = ALL_ITEMS.filter((it) => it.name === rec.name);
+    const sameName = allItems().filter((it) => it.name === rec.name);
     const [onlySame] = sameName;
     if (sameName.length === 1 && onlySame) return { item: onlySame, by: 'name' };
   }

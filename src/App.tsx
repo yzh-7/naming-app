@@ -11,7 +11,7 @@ import {
   resolveSaved,
   titleKey,
 } from './engine/name';
-import { APP_VERSION, META } from './engine/data';
+import { APP_VERSION, META, init, isDataReady } from './engine/data';
 import { BOOK_LABEL, BOOK_ORDER, type Book, type Opts, type Result, type ShareName } from './engine/types';
 import Controls, { useNarrowPane } from './ui/Controls';
 import NameCard from './ui/NameCard';
@@ -158,36 +158,73 @@ export default function App() {
     return () => mq.removeEventListener('change', apply);
   }, [theme]);
 
+  // 0.28.0：语料懒填充（data.init 动态 import 数据块）：首帧立即渲染壳与控件，结果区在 init 完成前
+  // 显示「语料加载中」提示；init 失败（数据块损坏、缓存半坏）显示「数据没能加载出来＋刷新」。
+  // 0.28.0：初始值取 isDataReady()（惰性初始化）——单测在 test-setup 里已 await init()，首帧即「已就绪」，
+  // 断言行为与旧静态 import 一致；真实浏览器首访时 init 未决，从「加载中」翻转到「就绪」
+  const [dataReady, setDataReady] = useState(isDataReady);
+  const [dataFailed, setDataFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    init()
+      .then(() => {
+        if (live) setDataReady(true);
+      })
+      .catch(() => {
+        if (live) setDataFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const dataLoadingNote = dataFailed ? (
+    <div className="rounded-card border border-warn-line bg-warn-soft p-4 text-body leading-7 text-warn no-print">
+      <p>数据没能加载出来（多半是更新中断或本机缓存坏了）。收藏与设置存在本机，不受影响。</p>
+      <button onClick={() => location.reload()} className="btn btn-primary mt-3">
+        刷新
+      </button>
+    </div>
+  ) : (
+    <p className="rounded-card border border-dashed border-line-strong bg-surface-2 p-6 text-center text-meta leading-6 text-ink-3 no-print">
+      语料加载中…加载完成后显示候选
+    </p>
+  );
+
   const effective: Opts = useMemo(() => ({ ...opts, exclude: [...block] }), [opts, block]);
   // 搜索 300ms 防抖（见 useDebounced）：结果区与池子摘要都用停下来的那份
   const searchDebounce = useDebounced(opts.search, 300);
   const planOpts = useMemo(() => ({ ...effective, search: searchDebounce }), [effective, searchDebounce]);
+  // 0.28.0：语料 init 完成前不碰引擎判定（plan/poolSize 会读空池）——空页占位，结果区显示「语料加载中」
   const paged = useMemo(
     () =>
-      sur
+      dataReady && sur
         ? plan(sur, planOpts, batch, reading)
         : { page: [], pageNo: 0, pages: 0, pool: 0, titleCounts: new Map<string, number>() },
-    [sur, planOpts, batch, reading],
+    [sur, planOpts, batch, reading, dataReady],
   );
   const results = paged.page;
   // plan() 已数过就不再数第二遍；没填姓时 plan 不跑，池子规模仍要写进摘要——否则首屏一片空白，看不出语料有多少名字可挑。
-  const poolCount = sur ? paged.pool : poolSize(planOpts);
+  const poolCount = dataReady ? (sur ? paged.pool : poolSize(planOpts)) : 0;
 
+  // 0.28.0：findItem 要读语料（allItems 展开 POOL），init 前调用会炸——init 前一律返回空
   const scored = useCallback(
     (id: string) => {
+      if (!dataReady) return null;
       const it = findItem(id);
       return it ? scoreItem(sur, it, effective, reading) : null;
     },
-    [sur, effective, reading],
+    [sur, effective, reading, dataReady],
   );
   const favPairs: Pair[] = useMemo(() => {
+    if (!dataReady) return [];
     const out: Pair[] = [];
     for (const rec of fav) {
       const m = resolveSaved(rec);
       if (m.item) out.push({ rec, r: scoreItem(sur, m.item, effective, reading), stale: m.by === 'name' });
     }
     return out;
-  }, [fav, sur, effective, reading]);
+  }, [fav, sur, effective, reading, dataReady]);
   // 禁用字只筛生成页、不筛收藏：那是用户自己存的名字，悄悄藏起比说明更糟；这里只数「含禁用字的收藏有几条」并在收藏页写明白。
   const favAvoidHits = useMemo(() => {
     const ac = opts.avoidChars;
@@ -510,6 +547,7 @@ export default function App() {
                 pageNo={paged.pageNo}
                 pages={paged.pages}
                 onBatch={() => setBatch(batch + 1)}
+                dataReady={dataReady}
               />
               <div className="flex flex-wrap gap-2">
                 <button onClick={doExport} className="btn btn-outlined">
@@ -554,184 +592,205 @@ export default function App() {
 
             <div className="min-w-0 space-y-4">
               {!narrow && !sur && <FirstVisitNote />}
-              {sur && !knownSur && (
-                <p className="rounded-card border border-warn-line bg-warn-soft p-4 text-body leading-7 text-warn">
-                  「{sur}」有字不在读音表（通用规范汉字表 8105
-                  字）内，声调、谐音、生僻这些音韵检查这次没有跑，卡片上的读音与分数只反映了典籍那一侧。
-                </p>
+              {dataReady ? (
+                <>
+                  {sur && !knownSur && (
+                    <p className="rounded-card border border-warn-line bg-warn-soft p-4 text-body leading-7 text-warn">
+                      「{sur}」有字不在读音表（通用规范汉字表 8105
+                      字）内，声调、谐音、生僻这些音韵检查这次没有跑，卡片上的读音与分数只反映了典籍那一侧。
+                    </p>
+                  )}
+                  {sur && results.length === 0 && (
+                    <p className="rounded-card border border-dashed border-line-strong bg-surface-2 p-6 text-center text-meta leading-6 text-ink-3">
+                      这个条件下没有剩余候选。{opts.search ? '试试清空搜索；' : ''}
+                      {opts.title ? '当前只在看《' + opts.title + '》，点「不限篇」回到全部；' : ''}
+                      {opts.avoidChars ? '禁用字「' + opts.avoidChars + '」也在滤，先点「不限」；' : ''}
+                      {opts.strokeMax || opts.popFloor || opts.noMonotone ? '试试放宽笔画/常见度/结构筛选；' : ''}
+                      {opts.redupOnly ? '当前开着「只看叠字」，先取消它；' : ''}其余可能是典籍全选关或都已拉黑。
+                    </p>
+                  )}
+                  <p aria-live="polite" className="sr-only">
+                    共 {poolCount} 条候选，第 {paged.pageNo + 1} 页，共 {paged.pages} 页
+                  </p>
+                  {grouped.map(([book, list]) => (
+                    <section key={book} className="space-y-2.5">
+                      <h2 className="text-meta text-ink-3">
+                        <span className="font-medium text-ink-2">{BOOK_LABEL[book]}</span> · {list.length} 条
+                        {book === 'real'
+                          ? '（真实姓名语料里的名字，非典籍出处）'
+                          : list.some((r) => !r.strict)
+                            ? '（宽口径取词：长短句/散文/道法，务必看原句）'
+                            : '（音步严格）'}
+                      </h2>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {list.map((r) => (
+                          <NameCard
+                            key={r.id}
+                            r={r}
+                            fav={favIds.has(r.id)}
+                            blocked={block.includes(r.id)}
+                            onFav={() => toggleFav(r, 'gen')}
+                            onBlock={() => toggleBlock(r)}
+                            onShare={() => void doShare(r)}
+                            onCopy={() => void doCopy(r)}
+                            onTitle={() => {
+                              setOpts((o) => ({ ...o, title: r.title, search: '' }));
+                              setBatch(0);
+                              notify(`只看《${r.title}》里的候选`);
+                            }}
+                            onSameSound={() => {
+                              setOpts((o) => ({ ...o, search: namePinyin(r.name), title: '' }));
+                              setBatch(0);
+                              notify(`按拼音「${namePinyin(r.name)}」搜索同音写法`);
+                            }}
+                            sameTitle={paged.titleCounts.get(titleKey(r))}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </>
+              ) : (
+                dataLoadingNote
               )}
-              {sur && results.length === 0 && (
-                <p className="rounded-card border border-dashed border-line-strong bg-surface-2 p-6 text-center text-meta leading-6 text-ink-3">
-                  这个条件下没有剩余候选。{opts.search ? '试试清空搜索；' : ''}
-                  {opts.title ? '当前只在看《' + opts.title + '》，点「不限篇」回到全部；' : ''}
-                  {opts.avoidChars ? '禁用字「' + opts.avoidChars + '」也在滤，先点「不限」；' : ''}
-                  {opts.strokeMax || opts.popFloor || opts.noMonotone ? '试试放宽笔画/常见度/结构筛选；' : ''}
-                  {opts.redupOnly ? '当前开着「只看叠字」，先取消它；' : ''}其余可能是典籍全选关或都已拉黑。
-                </p>
-              )}
-              <p aria-live="polite" className="sr-only">
-                共 {poolCount} 条候选，第 {paged.pageNo + 1} 页，共 {paged.pages} 页
-              </p>
-              {grouped.map(([book, list]) => (
-                <section key={book} className="space-y-2.5">
-                  <h2 className="text-meta text-ink-3">
-                    <span className="font-medium text-ink-2">{BOOK_LABEL[book]}</span> · {list.length} 条
-                    {book === 'real'
-                      ? '（真实姓名语料里的名字，非典籍出处）'
-                      : list.some((r) => !r.strict)
-                        ? '（宽口径取词：长短句/散文/道法，务必看原句）'
-                        : '（音步严格）'}
-                  </h2>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {list.map((r) => (
-                      <NameCard
-                        key={r.id}
-                        r={r}
-                        fav={favIds.has(r.id)}
-                        blocked={block.includes(r.id)}
-                        onFav={() => toggleFav(r, 'gen')}
-                        onBlock={() => toggleBlock(r)}
-                        onShare={() => void doShare(r)}
-                        onCopy={() => void doCopy(r)}
-                        onTitle={() => {
-                          setOpts((o) => ({ ...o, title: r.title, search: '' }));
-                          setBatch(0);
-                          notify(`只看《${r.title}》里的候选`);
-                        }}
-                        onSameSound={() => {
-                          setOpts((o) => ({ ...o, search: namePinyin(r.name), title: '' }));
-                          setBatch(0);
-                          notify(`按拼音「${namePinyin(r.name)}」搜索同音写法`);
-                        }}
-                        sameTitle={paged.titleCounts.get(titleKey(r))}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
             </div>
           </div>
         )}
 
-        {tab === 'compose' && (
-          <Compose
-            surname={surname}
-            setSurname={changeSurname}
-            reading={reading}
-            setReading={setReading}
-            opts={effective}
-            fav={favIds}
-            onFav={(r: Result) => {
-              const removing = favIds.has(r.id);
-              const afterFav = removing ? store.removeFavorite(r.id) : store.addFavorite(r.id, favSnap(r, 'compose'));
-              setFav(afterFav);
-              notify(removing ? `已取消收藏 ${r.full}` : `已收藏 ${r.full}`, {
-                label: removing ? `取消收藏 ${r.full}` : `收藏 ${r.full}`,
-                fav,
-                block,
-                afterFav,
-                afterBlock: block,
-              });
-            }}
-            onShare={(r) => void doShare(r)}
-            onCopy={(r) => void doCopy(r)}
-          />
-        )}
+        {tab === 'compose' &&
+          (dataReady ? (
+            <Compose
+              surname={surname}
+              setSurname={changeSurname}
+              reading={reading}
+              setReading={setReading}
+              opts={effective}
+              fav={favIds}
+              onFav={(r: Result) => {
+                const removing = favIds.has(r.id);
+                const afterFav = removing ? store.removeFavorite(r.id) : store.addFavorite(r.id, favSnap(r, 'compose'));
+                setFav(afterFav);
+                notify(removing ? `已取消收藏 ${r.full}` : `已收藏 ${r.full}`, {
+                  label: removing ? `取消收藏 ${r.full}` : `收藏 ${r.full}`,
+                  fav,
+                  block,
+                  afterFav,
+                  afterBlock: block,
+                });
+              }}
+              onShare={(r) => void doShare(r)}
+              onCopy={(r) => void doCopy(r)}
+            />
+          ) : (
+            dataLoadingNote
+          ))}
 
-        {tab === 'fav' && (
-          <FavPage
-            sur={sur}
-            opts={opts}
-            favPairs={favPairs}
-            favLost={favLost}
-            favGroups={favGroups}
-            favAvoidHits={favAvoidHits}
-            blockIds={blockIds}
-            narrow={narrow}
-            notify={notify}
-            onFav={toggleFav}
-            onBlock={toggleBlock}
-            onShare={doShare}
-            onCopy={doCopy}
-            onExportBackup={doExport}
-            onImportBackup={(f) => void doImportFile(f)}
-            onPatchFav={patchFav}
-            onRemoveFav={removeFav}
-            onRenameGroup={doRenameGroup}
-            onDeleteGroup={doDeleteGroup}
-            favQuery={favQuery}
-            setFavQuery={setFavQuery}
-            favSort={favSort}
-            setFavSort={setFavSort}
-            favGroup={favGroup}
-            setFavGroup={setFavGroup}
-            favFrom={favFrom}
-            setFavFrom={setFavFrom}
-            favGender={favGender}
-            setFavGender={setFavGender}
-            compare={compare}
-            setCompare={setCompare}
-          />
-        )}
+        {tab === 'fav' &&
+          (dataReady ? (
+            <FavPage
+              sur={sur}
+              opts={opts}
+              favPairs={favPairs}
+              favLost={favLost}
+              favGroups={favGroups}
+              favAvoidHits={favAvoidHits}
+              blockIds={blockIds}
+              narrow={narrow}
+              notify={notify}
+              onFav={toggleFav}
+              onBlock={toggleBlock}
+              onShare={doShare}
+              onCopy={doCopy}
+              onExportBackup={doExport}
+              onImportBackup={(f) => void doImportFile(f)}
+              onPatchFav={patchFav}
+              onRemoveFav={removeFav}
+              onRenameGroup={doRenameGroup}
+              onDeleteGroup={doDeleteGroup}
+              favQuery={favQuery}
+              setFavQuery={setFavQuery}
+              favSort={favSort}
+              setFavSort={setFavSort}
+              favGroup={favGroup}
+              setFavGroup={setFavGroup}
+              favFrom={favFrom}
+              setFavFrom={setFavFrom}
+              favGender={favGender}
+              setFavGender={setFavGender}
+              compare={compare}
+              setCompare={setCompare}
+            />
+          ) : (
+            dataLoadingNote
+          ))}
 
-        {tab === 'block' && (
-          <div className="max-w-4xl space-y-3">
-            <p className="text-meta leading-6 text-ink-3">拉黑后的名字不再出现在生成结果里，点卡片按钮可解除。</p>
-            {blockList.length === 0 ? (
-              <p className="rounded-card border border-dashed border-line-strong bg-surface-2 p-6 text-center text-meta text-ink-3">
-                还没有条目。
-              </p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {blockList.map((r) => (
-                  <NameCard
-                    key={r.id}
-                    r={r}
-                    fav={favIds.has(r.id)}
-                    blocked
-                    onFav={() => toggleFav(r)}
-                    onBlock={() => toggleBlock(r)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {tab === 'block' &&
+          (dataReady ? (
+            <div className="max-w-4xl space-y-3">
+              <p className="text-meta leading-6 text-ink-3">拉黑后的名字不再出现在生成结果里，点卡片按钮可解除。</p>
+              {blockList.length === 0 ? (
+                <p className="rounded-card border border-dashed border-line-strong bg-surface-2 p-6 text-center text-meta text-ink-3">
+                  还没有条目。
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {blockList.map((r) => (
+                    <NameCard
+                      key={r.id}
+                      r={r}
+                      fav={favIds.has(r.id)}
+                      blocked
+                      onFav={() => toggleFav(r)}
+                      onBlock={() => toggleBlock(r)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            dataLoadingNote
+          ))}
 
         <footer className="max-w-4xl space-y-1.5 border-t border-line pt-4 text-meta leading-6 text-ink-3 no-print">
-          <p className="measure">
-            候选池 {num(META.pool_B)} 条（名用字表 {num(META.L0_size)} 字
-            {META.L0_added > 0
-              ? `＝种子表 ${num(META.L0_seed)} 字＋人工过字保留 ${num(META.L0_added)} 字`
-              : '（种子版）'}
-            ；取词段：同句读相邻 {num(META.by_gap.gap1)} 对 · 跨一字 {num(META.by_gap.gap2)} 对 · 跨两字{' '}
-            {num(META.by_gap.gap3)} 对）· 单字名有对齐出处 {num(META.singles)} 字 · 另有真实人名 {num(META.real_tier)}{' '}
-            个（非典籍出处） · 数据 "{Math.round(META.ship_bytes_total / 1024)}{' '}
-            KiB（未压缩，全部打进应用包），运行时零网络请求。
-            {sur && surnameReads(sur) > 1 && ' 你的姓首字是多音字，请在上方确认读音。'}
-          </p>
+          {dataReady && (
+            <p className="measure">
+              候选池 {num(META.pool_B)} 条（名用字表 {num(META.L0_size)} 字
+              {META.L0_added > 0
+                ? `＝种子表 ${num(META.L0_seed)} 字＋人工过字保留 ${num(META.L0_added)} 字`
+                : '（种子版）'}
+              ；取词段：同句读相邻 {num(META.by_gap.gap1)} 对 · 跨一字 {num(META.by_gap.gap2)} 对 · 跨两字{' '}
+              {num(META.by_gap.gap3)} 对）· 单字名有对齐出处 {num(META.singles)} 字 · 另有真实人名 {num(META.real_tier)}{' '}
+              个（非典籍出处） · 数据 "{Math.round(META.ship_bytes_total / 1024)}{' '}
+              KiB（未压缩，全部打进应用包），运行时零网络请求。
+              {sur && surnameReads(sur) > 1 && ' 你的姓首字是多音字，请在上方确认读音。'}
+            </p>
+          )}
           <p className="measure">本应用只给可核对的出处与用字事实，不做五行、八字、五格、吉凶判断。</p>
-          <p className="measure">
-            应用版本 {APP_VERSION} · 语料指纹 {META.corpus_sha}（语料清单变化即变）。
-          </p>
-          <details>
-            <summary className="flex min-h-11 cursor-pointer select-none items-center text-ink-2 hover:text-ink lg:min-h-8">
-              标注口径与数据来源（点开看）
-            </summary>
-            <p className="measure mt-1.5">
-              卡片上的「部首」只是康熙字典五部（木{num(META.radical_dist.木)}·火{num(META.radical_dist.火)}·水
-              {num(META.radical_dist.水)}·金{num(META.radical_dist.金)}·土{num(META.radical_dist.土)} 共{' '}
-              {num(META.radical_chars)} 字）的事实标注，覆盖 {num(META.radical_named)}/{num(META.pool_B)}{' '}
-              条双名；字义（本义）来自开放词典，用字常见度来自 114
-              万真实姓名用字频次（估算）。没标部首不代表这个字在康熙字典里不属于这五部之外，也不代表它没有五行；本应用不做五行筛选、不做八字五格、不判吉凶。
+          {dataReady && (
+            <p className="measure">
+              应用版本 {APP_VERSION} · 语料指纹 {META.corpus_sha}（语料清单变化即变）。
             </p>
-            <p className="measure mt-1.5">
-              语料 chinese-poetry（MIT）＋ 乐府诗集（公共领域，维基文库整理本）＋ 道法 22 行手工录入 · 字表
-              general_standard_chinese（Apache-2.0）· 名用字种子 cnname（MIT）· 词频 jieba（MIT）· 字义/笔画/结构
-              chinese-dictionary（MIT）· 用字频次 Chinese-Names-Corpus（Apache-2.0）· 部首 Unicode Unihan ·
-              拼音仅构建期使用 pinyin-pro（MIT）。
-            </p>
-          </details>
+          )}
+          {dataReady && (
+            <details>
+              <summary className="flex min-h-11 cursor-pointer select-none items-center text-ink-2 hover:text-ink lg:min-h-8">
+                标注口径与数据来源（点开看）
+              </summary>
+              <p className="measure mt-1.5">
+                卡片上的「部首」只是康熙字典五部（木{num(META.radical_dist.木)}·火{num(META.radical_dist.火)}·水
+                {num(META.radical_dist.水)}·金{num(META.radical_dist.金)}·土{num(META.radical_dist.土)} 共{' '}
+                {num(META.radical_chars)} 字）的事实标注，覆盖 {num(META.radical_named)}/{num(META.pool_B)}{' '}
+                条双名；字义（本义）来自开放词典，用字常见度来自 114
+                万真实姓名用字频次（估算）。没标部首不代表这个字在康熙字典里不属于这五部之外，也不代表它没有五行；本应用不做五行筛选、不做八字五格、不判吉凶。
+              </p>
+              <p className="measure mt-1.5">
+                语料 chinese-poetry（MIT）＋ 乐府诗集（公共领域，维基文库整理本）＋ 道法 22 行手工录入 · 字表
+                general_standard_chinese（Apache-2.0）· 名用字种子 cnname（MIT）· 词频 jieba（MIT）· 字义/笔画/结构
+                chinese-dictionary（MIT）· 用字频次 Chinese-Names-Corpus（Apache-2.0）· 部首 Unicode Unihan ·
+                拼音仅构建期使用 pinyin-pro（MIT）。
+              </p>
+            </details>
+          )}
         </footer>
       </main>
     </div>

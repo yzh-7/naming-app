@@ -24,6 +24,8 @@ for (const vp of VIEWPORTS) {
     test('输入框字号 ≥15px（否则手机端浏览器会自动放大页面）', async ({ page }) => {
       await page.goto('/');
       await page.getByLabel('姓（可复姓）').fill('苏');
+      // 0.28.0：语料懒加载——篇名等筛选控件要等语料就位后才渲染全，先等结果区再量
+      await expect(page.locator('article').first()).toBeVisible();
       const sizes = await page.evaluate(() =>
         Array.from(document.querySelectorAll('input, select, textarea'))
           .filter((el) => !(el instanceof HTMLInputElement && el.type === 'file'))

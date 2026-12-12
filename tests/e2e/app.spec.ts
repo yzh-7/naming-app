@@ -301,6 +301,7 @@ test('分享链接里的禁用字（ac）会带过来：打开时输入框已填
   await page.goto('/?s=苏&ac=' + encodeURIComponent('月'));
   await expect(page.getByLabel('禁用字（名里出现这些字的候选不出现）')).toHaveValue('月');
   const arts = page.locator('article');
+  await expect(arts.first()).toBeVisible(); // 0.28.0：语料懒加载——先等结果区就位再数卡
   const n = await arts.count();
   expect(n).toBeGreaterThan(0);
   for (let i = 0; i < n; i++) {
@@ -313,6 +314,7 @@ test('禁用字只查名不查姓：姓自己带这个字，候选不受影响',
   await page.goto('/?s=柳&ac=' + encodeURIComponent('柳'));
   await expect(page.getByLabel('禁用字（名里出现这些字的候选不出现）')).toHaveValue('柳');
   const arts = page.locator('article');
+  await expect(arts.first()).toBeVisible(); // 0.28.0：语料懒加载——先等结果区就位再数卡
   const n = await arts.count();
   expect(n).toBeGreaterThan(0);
   for (let i = 0; i < n; i++) {
@@ -327,6 +329,7 @@ test('禁用字是一个字一个字打出来的：后打的字不把先打的�
   await page.goto('/?s=苏');
   const box = page.getByLabel('禁用字（名里出现这些字的候选不出现）');
   const summary = page.getByTitle('「换一批」往后翻，翻满页数看遍全部');
+  await expect(page.locator('article').first()).toBeVisible(); // 0.28.0：池子摘要要等语料加载完才有数
   const poolOf = async () => {
     const text = (await summary.textContent()) ?? '';
     const pool = /候选池 ([\d,]+) 条/.exec(text)?.[1];
@@ -415,4 +418,22 @@ test('收藏页：导出备份下载 JSON，同页导入备份（0.27.0）', asy
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '合并' }).click();
   await expect(page.getByText(/已导入（合并）：收藏 1/)).toBeVisible();
+});
+
+test('语料懒加载：卡住数据块时结果区显示「语料加载中」，放行后候选出现（0.28.0）', async ({ page }) => {
+  // 先把 sw.js 拦掉：worker 激活后数据块会走它自己的 fetch（cache-first），绕过 page.route 的拦截
+  await page.route('**/sw.js', (route) => route.abort());
+  // 放行器放在对象属性里：TS 的控制流分析不认「回调里才赋值的 let」，属性访问不窄化
+  const gate: { release: (() => void) | null } = { release: null };
+  await page.route('**/data-*.js', async (route) => {
+    await new Promise<void>((r) => {
+      gate.release = r;
+    });
+    await route.continue();
+  });
+  await page.goto('/');
+  await page.getByLabel('姓（可复姓）').fill('苏');
+  await expect(page.getByText(/语料加载中/)).toBeVisible();
+  gate.release?.();
+  await expect(page.locator('article').first()).toBeVisible({ timeout: 30_000 });
 });

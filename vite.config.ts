@@ -71,6 +71,9 @@ export default defineConfig({
         : {
             manualChunks(id: string) {
               if (id.includes('node_modules')) return 'vendor';
+              // 0.28.0：数据块改由首帧渲染后动态 import（data.init）——壳（业务块）不再含语料，
+              // 首屏只下控件与导航。注意壳里静态用到的表不许进数据块（simplified.ts 的 t2s 已改由
+              // init 注入，经语料中转模块走动态链路；它若被静态 import 回壳里，壳就重新静态依赖数据块，首帧被挡）。
               if (/[\\/]src[\\/]data[\\/]/.test(id)) return 'data';
               return undefined;
             },
