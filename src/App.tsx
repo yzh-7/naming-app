@@ -653,6 +653,8 @@ export default function App() {
             onBlock={toggleBlock}
             onShare={doShare}
             onCopy={doCopy}
+            onExportBackup={doExport}
+            onImportBackup={(f) => void doImportFile(f)}
             onPatchFav={patchFav}
             onRemoveFav={removeFav}
             onRenameGroup={doRenameGroup}

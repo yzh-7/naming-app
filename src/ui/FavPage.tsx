@@ -48,6 +48,8 @@ export default function FavPage({
   onBlock,
   onShare,
   onCopy,
+  onExportBackup,
+  onImportBackup,
   onPatchFav,
   onRemoveFav,
   onRenameGroup,
@@ -81,6 +83,9 @@ export default function FavPage({
   onBlock: (r: Result) => void;
   onShare: (r: Result) => void;
   onCopy: (r: Result) => void;
+  // 备份/导入委托 App 的 doExport／doImportFile（与生成页同一份处理器）：本页只给两个按钮
+  onExportBackup: () => void;
+  onImportBackup: (f: File) => void;
   onPatchFav: (id: string, p: { note?: string; group?: string }) => void;
   onRemoveFav: (id: string) => void;
   // 数据改动（改组名／解散组）在 App 侧做并记撤销快照；这里只管视图跟不跟
@@ -120,6 +125,8 @@ export default function FavPage({
     else if (favSort === 'popular') out.sort((a, b) => popScore(b.r.name) - popScore(a.r.name));
     return out;
   }, [favPairs, favQuery, favGroup, favSort, favFrom, favGender]);
+
+  const importRef = useRef<HTMLInputElement>(null);
 
   const toggleCompare = (id: string) => {
     // 到上限时说明白，不要静默不勾
@@ -179,7 +186,8 @@ export default function FavPage({
     <div className="max-w-4xl space-y-3">
       <p className="measure text-meta leading-6 text-ink-3 no-print">
         收藏存在本机浏览器，换设备不同步；分数会随姓氏读音选择重新计算。可加备注/分组，勾选 2–3 个做对比。本页的
-        CSV／名单图导出用于留存清单，不能再导入；备份与换设备迁移用生成页「导出」（备份 JSON：收藏、拉黑与设置）。
+        CSV／名单图导出用于留存清单，不能再导入；备份与换设备迁移用「导出备份」（备份
+        JSON：收藏、拉黑与设置；生成页有同款入口）。
       </p>
       <div className="flex flex-wrap items-center gap-2 no-print">
         <input
@@ -220,6 +228,32 @@ export default function FavPage({
         <button onClick={doPrint} disabled={favView.length === 0} className="btn btn-outlined">
           打印名单
         </button>
+        <button
+          onClick={onExportBackup}
+          className="btn btn-outlined"
+          title="导出备份 JSON：收藏（含备注与分组）、拉黑、姓与读音、筛选设置、主题档——与生成页「导出」同一份"
+        >
+          导出备份
+        </button>
+        <button
+          onClick={() => importRef.current?.click()}
+          className="btn btn-outlined"
+          title="导入备份 JSON：选文件后选「合并」或「覆盖」，校验与生成页「导入」同一套"
+        >
+          导入备份
+        </button>
+        <input
+          ref={importRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          aria-hidden="true"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onImportBackup(f);
+            e.target.value = '';
+          }}
+        />
       </div>
       <div className="flex flex-wrap items-center gap-1.5 no-print">
         <span className="lab">收藏来源</span>

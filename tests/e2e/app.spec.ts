@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -388,4 +389,30 @@ test('收藏页上拉黑一个名字，卡片按钮状态跟着变（原来在�
   await expect(card.getByRole('button', { name: '已拉黑' })).toBeVisible();
   await page.getByRole('link', { name: /拉黑 1/ }).click();
   await expect(page.getByRole('button', { name: '已拉黑' })).toBeVisible();
+});
+
+test('收藏页：导出备份下载 JSON，同页导入备份（0.27.0）', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('姓（可复姓）').fill('苏');
+  await page.locator('article').first().getByRole('button', { name: '收藏', exact: true }).click();
+  await page.getByRole('link', { name: /收藏 1/ }).click();
+
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: '导出备份' }).click(),
+  ]);
+  expect(dl.suggestedFilename()).toMatch(/^naming-\d{4}-\d{2}-\d{2}\.json$/);
+  const p = await dl.path();
+  if (!p) throw new Error('下载没落盘');
+
+  // 导入备份入口同页：选文件出「导入方式」弹窗，合并（同一条 id 去重，收藏数不变）
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'naming-test.json',
+    mimeType: 'application/json',
+    buffer: readFileSync(p),
+  });
+  const dialog = page.getByRole('dialog', { name: '导入方式' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '合并' }).click();
+  await expect(page.getByText(/已导入（合并）：收藏 1/)).toBeVisible();
 });

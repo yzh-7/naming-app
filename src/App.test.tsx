@@ -135,6 +135,17 @@ describe('App 集成冒烟', () => {
     expect(screen.getByText(/已导出：收藏 1/)).toBeInTheDocument();
   });
 
+  it('收藏页：导出备份／导入备份入口委托同一份 doExport／doImportFile（0.27.0）', () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('姓（可复姓）'), { target: { value: '苏' } });
+    fireEvent.click(one(screen.getAllByRole('button', { name: '收藏' }), '「收藏」按钮列表'));
+    fireEvent.click(screen.getByRole('link', { name: /收藏 1/ }));
+    // 收藏 tab 下生成页的「导出／导入」不在 DOM 里：这里点的是本页自己的两个入口
+    fireEvent.click(screen.getByRole('button', { name: '导出备份' }));
+    expect(screen.getByText(/已导出：收藏 1/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '导入备份' })).toBeInTheDocument();
+  });
+
   it('复制链接把当前筛选写进 URL 并提示只含筛选', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
