@@ -15,6 +15,10 @@
 
 - 文档体系重整：`docs/user-guide/` 11 篇拆为使用者 `docs/user/`（6 篇）与开发者 `docs/dev/`（3 篇），工作文档（待判表、gloss 记录、需求稿）入 `docs/internal/`；README 与 CHANGELOG 改写成主流形态（旧条目原样归档 `CHANGELOG-archive.md`），删 `ARCHITECTURE.md`／`ANDROID.html`／08-版本历史，新增 `CONTRIBUTING.md`；4l 对账正则随新 README 数据表同步；使用手册补 0.24.0 的两档控件（独特度排序、常见度上限）。只动文档与门禁配置，产物逐字节不变，不升版本。
 
+### Dev
+
+- 门禁修复：文档重整后 `build-data.mjs` 的 gloss-gaps 清单写到 `docs/internal/`，但建目录只到 `docs/`，verify 夹具（无 docs/）重跑 build:data 时崩掉；改为递归建 `docs/internal/`（`53a0bef` CI 判红的根因，WSL Linux 复现定位）。
+
 ## 0.27.0 — 2026-12-13
 
 ### Added

@@ -1130,7 +1130,7 @@ write('line_gloss.json', lineGloss);
       ([b, set]) => `### ${b}（${set.size} 句）\n\n${[...set].map((l) => `- ${l}`).join('\n')}\n`,
     ),
   ].join('\n');
-  fs.mkdirSync('docs', { recursive: true }); // 夹具里可能没有 docs/，清单要跟着产物一起写出来
+  fs.mkdirSync('docs/internal', { recursive: true }); // 夹具里可能没有 docs/，清单要跟着产物一起写出来
   fs.writeFileSync('docs/internal/gloss-gaps.md', md);
 }
 // 混合层实测 193 KB gzip，超出体积预算，且设计里它就是一层噪声：不进包，只出到 data/measured 供人工翻查
