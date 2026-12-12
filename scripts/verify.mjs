@@ -1177,9 +1177,9 @@ console.log('4l) 文档对账：文档里报「当前值」的数字必须与 me
     },
     {
       file: 'README.md',
-      re: /经上述口径得到的候选池：双名 (\d[\d,]*) 条/,
+      re: /双名 (\d[\d,]*) 条/,
       meta: 'pool_B',
-      what: 'README 概述里的双名候选池条数',
+      what: 'README 数据表里的双名候选池条数',
     },
     {
       file: 'README.md',
@@ -1195,9 +1195,9 @@ console.log('4l) 文档对账：文档里报「当前值」的数字必须与 me
     },
     {
       file: 'README.md',
-      re: /出处今译进包 (\d[\d,]*) 句/,
+      re: /出处今译 (\d[\d,]*) 行/,
       meta: 'line_gloss',
-      what: 'README 里进包今译的句数',
+      what: 'README 数据表里的出处今译行数',
     },
     {
       file: 'README.md',
@@ -1207,9 +1207,9 @@ console.log('4l) 文档对账：文档里报「当前值」的数字必须与 me
     },
     {
       file: 'README.md',
-      re: /典籍成词层 (\d+) 条/,
+      re: /成词层 (\d+) 条/,
       meta: 'pool_word',
-      what: 'README 里的成词层条数',
+      what: 'README 数据表里的成词层条数',
     },
   ];
   const textCache = new Map();

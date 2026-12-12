@@ -578,7 +578,7 @@ describe('出处今译', () => {
     for (const it of [...POOL, ...SINGLES]) {
       expect(Number.isInteger(it.lg)).toBe(true);
       if (it.lg === -1) {
-        pending += 1; // 界面与导出在这里显示「今译待补」，逐句清单在 docs/gloss-gaps.md
+        pending += 1; // 界面与导出在这里显示「今译待补」，逐句清单在 docs/internal/gloss-gaps.md
         continue;
       }
       expect(lineGlossOf(it).length).toBeGreaterThan(0);

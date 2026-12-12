@@ -10,7 +10,6 @@
 # 不把关的话，下一次有人顺手跑 `npm run format` 会得到一次几百行的 diff，混在功能改动里没法评审。
 *.md
 index.html
-ANDROID.html
 
 data/raw/
 data/measured/

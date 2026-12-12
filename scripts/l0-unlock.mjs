@@ -542,7 +542,7 @@ const mdCurated = [
 
 // 同一份数据再出一份 Markdown：不在浏览器里判的人（包括我自己后续核对）看这一份。
 // 「你的判定」一列留空给你填：填 留 / 剔 / 看 都行，把填好的这份交回来即可。
-const MD = path.join('docs', 'l0-待判表.md');
+const MD = path.join('docs', 'internal', 'l0-待判表.md');
 const md = [
   '# L0 待判表（120 个候选字）',
   '',

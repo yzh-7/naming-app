@@ -80,7 +80,7 @@ const ELEMENT = { 32: '土', 75: '木', 85: '水', 86: '火', 167: '金' };
 const radicalOf = (ch) => ELEMENT[KRS.get(ch)] ?? null;
 
 // L0 名用字种子：cnname 属性表全部字符串列 ∩ 一至三级规范汉字表（268 字）。
-// 为何取全部列：105 字只在五行/动物/颜色列（不在男女列），靠它们进白名单，进而决定哪些名字能被取出来；这些列只判「常被不常用作人名」，不做五行筛选、不算吉凶与补缺（README 与 docs/user-guide/03 同口径）；性别档另走男女两列。
+// 为何取全部列：105 字只在五行/动物/颜色列（不在男女列），靠它们进白名单，进而决定哪些名字能被取出来；这些列只判「常被不常用作人名」，不做五行筛选、不算吉凶与补缺（README 与 docs/user/03 同口径）；性别档另走男女两列。
 const attrs = json('cnname_attributes.json');
 // 真实姓名语料里「这两个字的组合真有人用过多少次、上游标男还是标女」（派生自 wainshine 120 万姓名，
 // 见 scripts/derive-cnname-given.mjs）。构建期查表挂到候选上，运行时只读不算。
@@ -124,7 +124,7 @@ if (fs.existsSync(path.join(RAW, VERDICT_FILE))) {
   const { keep, drop } = parseVerdicts(text);
   const both = keep.filter((c) => drop.includes(c));
   if (both.length) throw new Error(`判定自相矛盾，这些字同时被标了保留和剔除：${both.join(' ')}`);
-  // 0.7.0 起准入放宽到一二三级字表：一级字表不含「新意」那一批（薇 琬 琰 澈 澜 汀 鸾 笙，见 docs/l0-待判表.md 第三个视角），放宽它们才进得来；虚词与忌讳字闸门不变。
+  // 0.7.0 起准入放宽到一二三级字表：一级字表不含「新意」那一批（薇 琬 琰 澈 澜 汀 鸾 笙，见 docs/internal/l0-待判表.md 第三个视角），放宽它们才进得来；虚词与忌讳字闸门不变。
   const bad = keep.filter((c) => !WH123.has(c) || XU.has(c) || BAD.has(c));
   if (bad.length) throw new Error(`判定里有不该进白名单的字（不在一二三级字表／虚词／忌讳）：${bad.join(' ')}`);
   if (!keep.length) throw new Error(`${VERDICT_FILE} 存在但「保留」是空的——要么给出判定，要么删掉这个文件回到种子版`);
@@ -1131,7 +1131,7 @@ write('line_gloss.json', lineGloss);
     ),
   ].join('\n');
   fs.mkdirSync('docs', { recursive: true }); // 夹具里可能没有 docs/，清单要跟着产物一起写出来
-  fs.writeFileSync('docs/gloss-gaps.md', md);
+  fs.writeFileSync('docs/internal/gloss-gaps.md', md);
 }
 // 混合层实测 193 KB gzip，超出体积预算，且设计里它就是一层噪声：不进包，只出到 data/measured 供人工翻查
 fs.mkdirSync('data/measured', { recursive: true });

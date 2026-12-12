@@ -392,7 +392,7 @@ describe('0.25.0 自选页字选择器搜索覆盖全字表（与「仅名用字
     expect(missing, `8,105 字里没搜到（前 10 个）：${missing.slice(0, 10).join('、')}`).toEqual([]);
   });
 
-  it('40 个常用字全部能按拼音前缀搜到（docs/reqs-0.25.md §1.4 清单，开关开）', () => {
+  it('40 个常用字全部能按拼音前缀搜到（docs/internal/reqs-0.25.md §1.4 清单，开关开）', () => {
     const samples: Array<[string, string]> = [
       ['文', 'wen'],
       ['华', 'hua'],
