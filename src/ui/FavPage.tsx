@@ -179,7 +179,7 @@ export default function FavPage({
     <div className="max-w-4xl space-y-3">
       <p className="measure text-meta leading-6 text-ink-3 no-print">
         收藏存在本机浏览器，换设备不同步；分数会随姓氏读音选择重新计算。可加备注/分组，勾选 2–3
-        个做对比。导出可备份迁移。
+        个做对比。本页的 CSV／名单图导出用于留存清单，不能再导入；备份与换设备迁移用生成页「导出」（备份 JSON：收藏、拉黑与设置）。
       </p>
       <div className="flex flex-wrap items-center gap-2 no-print">
         <input
