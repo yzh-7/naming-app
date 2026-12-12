@@ -220,7 +220,7 @@
 | `App.tsx` | 四个标签页（生成 `#/`、自选 `#/compose`、收藏 `#/fav`、拉黑 `#/block`）、导入导出、复制链接、固定页头与主题三档、离线与新版本提示、打印名单、URL 初始状态、跳转链接、`aria-live` 播报、tablist 语义。切换标签页时执行 `window.scrollTo(0, 0)` |
 | `Controls.tsx` | 姓氏、读音、字数、性别、典籍、叠字、每批条数、换一批、搜索、排序、指定用字与位置、禁用字（避讳字）、笔画上限、常见度下限、避开同结构 |
 | `NameCard.tsx` | 读音、出处、原句、今译、字义、字形、常见度、多音、小名与四个动作。局部变量 `shadow` 表示阴影，不要改名为 `shape`（与 `shapeTags` 冲突）。动作区与折叠详情带 `no-print`。`Source` 与 `SourceRef` 单独导出，供自选页复用。「同篇还有 N 条」上的数字由调用方按当前候选池传入（`sameTitle`，来自 `plan()` 的 `titleCounts`）：卡片自己不去查全语料的篇名索引，设了禁用字、性别或典籍之后按钮上的数就是点进去以后的数 |
-| `Compose.tsx` | 自选页。用 `composeName` 做读音、谐音、字形核对；出处用 `findCombo` 精确查询 Pool-B 与单字池，未命中时显示「未见此搭配」；`pairCandidates` 从 `candidates.json` 现算同句读搭配；随机池默认只含出处组合。无出处的组合不提供收藏入口（收藏按 `id` 回查）。自选是自己挑字，不套用生成页的禁用字筛除，但挑到禁用字时明说「这里照旧能组合，生成页不会出现含它的名字」 |
+| `Compose.tsx` | 自选页。用 `composeName` 做读音、谐音、字形核对；出处用 `findCombo` 精确查询 Pool-B 与单字池，未命中时显示「未见此搭配」；`pairCandidates` 从 `candidates.json` 现算同句读搭配；随机池默认只含出处组合。无出处的组合 0.26.0 起也能收藏（合成 id `c:名字`，收藏条目记名字快照；`engine/name.ts` 的 `composeFav*`，决策记录见 `docs/reqs-compose-fav.md`）。自选是自己挑字，不套用生成页的禁用字筛除，但挑到禁用字时明说「这里照旧能组合，生成页不会出现含它的名字」 |
 | `TopNav.tsx` / `ThemeControl.tsx` | 页头标签组与主题三档按钮，均为 `aria-pressed`；窄视口下只显示图标加 `aria-label` |
 | `ErrorBoundary.tsx` | 根级兜底界面 |
 
